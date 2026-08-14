@@ -1,4 +1,4 @@
-//! Kalshi 15-minute orderbook visualizer with auto-rotating scheduler.
+//! Kalshi orderbook visualizer with fixed-ticker and auto-rotating modes.
 //!
 //! Kalshi runs rolling 15-minute binary markets. Each market has a ticker like
 //! `KXBTC15M-26APR130815-15` where `KXBTC15M` is the series and `26APR130815`
@@ -8,17 +8,25 @@
 //! the 15-min rotation loop. This example only provides `spawn_market_task` —
 //! the per-window connection logic — and the render loop.
 //!
-//! Reads markets from `configs/dev/kalshi.yaml` and credentials from
-//! `credentials/kalshi.yaml`.
+//! Without `--ticker`, reads rolling markets from `configs/dev/kalshi.yaml`.
+//! Kalshi websocket market data is authenticated, so credentials are required.
 //!
 //! # Usage
 //!
 //! ```bash
-//! cargo run --example kalshi_orderbook
+//! cargo run --example kalshi_orderbook -- \
+//!   --ticker KXBTC15M-26AUG060000-00 \
+//!   --credentials credentials/dev/kalshi.yaml
+//!
+//! # Rolling mode (uses enabled series from the config)
+//! cargo run --example kalshi_orderbook -- \
+//!   --config configs/dev/kalshi.yaml \
+//!   --credentials credentials/dev/kalshi.yaml
 //! ```
 
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use chrono::Utc;
+use clap::Parser;
 use libs::configs::{Config, KalshiMarketConfig};
 use libs::credentials::KalshiCredentials;
 use libs::endpoints::kalshi::kalshi;
@@ -35,9 +43,50 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const CONFIG_PATH: &str = "configs/dev/kalshi.yaml";
-const CREDENTIALS_PATH: &str = "credentials/kalshi.yaml";
+const CREDENTIALS_PATH: &str = "credentials/dev/kalshi.yaml";
 const DEPTH: usize = 20;
 const RENDER_INTERVAL_MS: u64 = 300;
+
+#[derive(Parser, Debug)]
+#[clap(about = "Kalshi websocket orderbook visualizer")]
+struct Args {
+    /// Subscribe to one exact market ticker instead of running the scheduler.
+    #[clap(long)]
+    ticker: Option<String>,
+
+    /// Rolling-market configuration used when --ticker is omitted.
+    #[clap(long, default_value = CONFIG_PATH)]
+    config: String,
+
+    /// YAML file containing the `kalshi` API key and RSA private key.
+    #[clap(
+        long,
+        env = "KALSHI_CREDENTIALS_FILE",
+        default_value = CREDENTIALS_PATH
+    )]
+    credentials: String,
+
+    /// Number of price levels to display per side.
+    #[clap(long, default_value_t = DEPTH)]
+    depth: usize,
+
+    /// Terminal render interval in milliseconds.
+    #[clap(long, default_value_t = RENDER_INTERVAL_MS)]
+    interval: u64,
+
+    /// Show websocket connection and subscription logs.
+    #[clap(long)]
+    verbose: bool,
+}
+
+fn series_from_ticker(ticker: &str) -> Result<String> {
+    let series = ticker
+        .split_once('-')
+        .map(|(series, _)| series)
+        .filter(|series| !series.is_empty())
+        .ok_or_else(|| anyhow!("invalid Kalshi market ticker: {ticker}"))?;
+    Ok(series.to_string())
+}
 
 // ── Shared snapshot store ─────────────────────────────────────────────────────
 
@@ -216,50 +265,90 @@ fn spawn_render_loop(
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let _ = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::ERROR)
-        .with_writer(std::io::sink)
-        .try_init();
-
-    let creds = KalshiCredentials::load(CREDENTIALS_PATH);
-    let markets: Vec<KalshiMarketConfig> = Config::load(CONFIG_PATH)
-        .kalshi
-        .market
-        .into_iter()
-        .filter(|m| m.enable)
-        .collect();
-
-    if markets.is_empty() {
-        eprintln!("No enabled markets in {CONFIG_PATH}");
-        std::process::exit(1);
+    let args = Args::parse();
+    if args.verbose {
+        let _ = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .try_init();
+    } else {
+        let _ = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::ERROR)
+            .try_init();
+    }
+    if args.depth == 0 {
+        return Err(anyhow!("--depth must be greater than zero"));
+    }
+    if args.interval == 0 {
+        return Err(anyhow!("--interval must be greater than zero"));
     }
 
-    let now = Utc::now();
-    let win_close = current_window_close(now);
-    eprintln!(
-        "Current 15-min window closes: {} UTC",
-        win_close.format("%Y-%m-%d %H:%M")
-    );
-    for m in &markets {
-        eprintln!(
-            "  {} → {}",
-            m.series,
-            build_event_ticker(&m.series, win_close)
-        );
-    }
+    let creds = KalshiCredentials::load(&args.credentials);
 
     let store: SnapStore = Arc::new(Mutex::new(HashMap::new()));
-    let ui = Arc::new(Mutex::new(PolymarketUi::new(DEPTH)));
+    let ui = Arc::new(Mutex::new(PolymarketUi::new(args.depth)));
 
-    let _schedulers: Vec<_> = markets
-        .into_iter()
-        .map(|m| spawn_scheduler(m, store.clone(), ui.clone(), DEPTH, creds.clone()))
-        .collect();
+    let fixed_task = if let Some(ticker) = args.ticker.as_deref() {
+        let series = series_from_ticker(ticker)?;
+        if let Ok(mut ui) = ui.lock() {
+            ui.ensure(&series);
+        }
+        if let Ok(mut map) = store.lock() {
+            map.entry(series.clone()).or_default().display_label = ticker.to_string();
+        }
+        eprintln!("Subscribing to fixed market: {ticker}");
+        Some(
+            spawn_market_task(
+                series,
+                ticker.to_string(),
+                store.clone(),
+                args.depth,
+                creds.clone(),
+            )
+            .await
+            .ok_or_else(|| anyhow!("failed to build Kalshi websocket system"))?,
+        )
+    } else {
+        let markets: Vec<KalshiMarketConfig> = Config::load(&args.config)
+            .kalshi
+            .market
+            .into_iter()
+            .filter(|m| m.enable)
+            .collect();
 
-    let _render = spawn_render_loop(store, ui, Duration::from_millis(RENDER_INTERVAL_MS));
+        if markets.is_empty() {
+            return Err(anyhow!("no enabled markets in {}", args.config));
+        }
+
+        let now = Utc::now();
+        let win_close = current_window_close(now);
+        eprintln!(
+            "Current 15-min window closes: {} UTC",
+            win_close.format("%Y-%m-%d %H:%M")
+        );
+        for market in &markets {
+            eprintln!(
+                "  {} → {}",
+                market.series,
+                build_event_ticker(&market.series, win_close)
+            );
+        }
+
+        let _schedulers: Vec<_> = markets
+            .into_iter()
+            .map(|market| {
+                spawn_scheduler(market, store.clone(), ui.clone(), args.depth, creds.clone())
+            })
+            .collect();
+        None
+    };
+
+    let _render = spawn_render_loop(store, ui, Duration::from_millis(args.interval));
 
     tokio::signal::ctrl_c().await?;
     eprintln!("\nShutting down.");
+    if let Some(task) = fixed_task {
+        task.stop();
+    }
     Ok(())
 }
 
@@ -268,7 +357,7 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
+    use chrono::{TimeZone, Timelike};
     use orderbook::exchanges::kalshi::{current_window_start, format_ticker_dt};
 
     #[test]
@@ -300,5 +389,14 @@ mod tests {
         let close = current_window_close(t);
         assert_eq!(close.hour(), 9);
         assert_eq!(close.minute(), 0);
+    }
+
+    #[test]
+    fn extracts_series_from_full_market_ticker() {
+        assert_eq!(
+            series_from_ticker("KXBTC15M-26AUG060000-00").unwrap(),
+            "KXBTC15M"
+        );
+        assert!(series_from_ticker("KXBTC15M").is_err());
     }
 }
