@@ -46,11 +46,13 @@ Records are written sequentially, no padding, no index. Always read front-to-bac
 | `size` | f64 | Trade size |
 | `side` | str | Taker direction `"BUY"`/`"SELL"` |
 | `fee_rate_bps` | f64 | Fee bps (0.0 for public feeds) |
-| `trade_id` | i64? | Exchange-assigned id (omitted for feeds without it) |
+| `trade_id` | i64 or str? | Exchange-assigned id (Kalshi UUID string; omitted for feeds without it) |
 
 Per-exchange notes:
 - **Polymarket** (`last_trade_price`): `price` in USDC 0–1 (implied probability), `size` in USDC, `fee_rate_bps` set, **no** `trade_id`.
 - **Binance Spot** (`@trade`): trade price + base-asset qty, `fee_rate_bps=0.0`, `trade_id` present (`t` field). `side` derived from `m` flag (buyer-is-maker → `"SELL"`).
+- **Coinbase Exchange** (`matches`): trade price + base-asset size, `fee_rate_bps=0.0`, numeric `trade_id` present. Coinbase reports maker side, so maker sell → taker `"BUY"` and maker buy → taker `"SELL"`. The initial `last_match` replay is not stored. Coinbase warns that `matches` can drop messages; there is no REST gap backfill today.
+- **Kalshi** (`trade`): YES price + fixed-point contract count, `fee_rate_bps=0.0`, UUID `trade_id` present. YES taker maps to `"BUY"`; NO taker maps to `"SELL"` from the combined YES-book perspective.
 
 ## File layout
 
@@ -71,6 +73,20 @@ Per-exchange notes:
 ```
 
 The futures `binance` exchange uses the standard layout with no trade file. Spot is a separate `ExchangeName::BinanceSpot`.
+
+### Coinbase Exchange (snapshots + public trades)
+
+```
+{base_path}/coinbase/{product_id}/2026-07-22.mpack          ← orderbook
+                                     2026-07-22-trades.mpack   ← trades
+                                     2026-07-21.mpack.zst
+                                     2026-07-21-trades.mpack.zst
+```
+
+The connector uses credential-free `level2_batch` (50 ms batches) plus
+`matches`. Initial snapshots have `ex_timestamp=0`; Level 2 updates and trades
+use Coinbase's RFC3339 event time. Product IDs remain exchange-native uppercase
+strings such as `BTC-USD`.
 
 ### User events (CSV, not mpack)
 
@@ -105,20 +121,22 @@ Rules:
 ### Kalshi (rolling windows)
 
 Written by `kalshi_recorder` (`orderbook/src/bin/kalshi_recorder.rs`, config
-`configs/{dev,prod}/kalshi.yaml` via `KalshiFileConfig`). **One file per window** —
-no up/down split (YES/NO is folded into a single book by the parser) and the
-Kalshi feed carries no trade events, so snapshots only:
+`configs/{dev,prod}/kalshi.yaml` via `KalshiFileConfig`). Snapshot and public
+trade files are written per window. There is no up/down split because YES/NO
+is folded into one YES-perspective market by the parser:
 
 ```
 {base_path}/{series}/{YYYY-MM-DD}/        ← UTC date of window start
     {HH:MM}-{HH:MM}.mpack
+    {HH:MM}-{HH:MM}-trades.mpack
     *.mpack.zst                            ← after window close (if zstd_level > 0)
 ```
 
 Kalshi signs the WS upgrade even for market data, so the recorder requires
 `--kalshi-credentials` (env `KALSHI_CREDENTIALS_FILE`, default
 `credentials/dev/kalshi.yaml`). Snapshot records: `ex_timestamp` is `0` for full
-snapshots (no venue time) and RFC3339-derived for deltas.
+snapshots (no venue time) and RFC3339-derived for deltas. Public trades use
+Kalshi's `ts_ms`, converted to nanoseconds.
 
 ## Config
 

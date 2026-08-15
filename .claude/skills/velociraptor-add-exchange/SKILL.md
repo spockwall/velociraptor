@@ -268,6 +268,7 @@ myexchange:
 | Exchange | Snapshot type | Multi-symbol | Custom ping | Notes |
 |---|---|---|---|---|
 | Binance | Partial depth (incremental) | Single JSON array | None (WS ping) | `@depth20@100ms` stream |
+| Coinbase | Full snapshot + batched absolute levels | One subscription frame | None (WS ping) | Public `level2_batch` + `matches`; match side is maker side |
 | OKX | Snapshot + incremental | Single JSON array | `{"op":"ping"}` | |
 | Polymarket | Full snapshot + per-level diffs | Per-asset in one message | `"PING"` text | Token IDs as symbols; one `StreamMessage` per change |
 | Hyperliquid | Full snapshot every update | `Vec<String>` (one frame per coin) | `{"method":"ping"}` | Use `set_subscription_messages` |

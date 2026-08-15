@@ -228,7 +228,7 @@ Action: always `Snapshot`.
 | `yes_dollars_fp` | YES bids → book **Bid** side at `price` |
 | `no_dollars_fp` | NO bids → book **Ask** side at `1 - price` (complement) |
 
-Prices in USD (0.0–1.0). Sizes in dollar amounts. Action: `Snapshot`.
+Prices in USD (0.0–1.0). Sizes are fixed-point contract counts. Action: `Snapshot`.
 
 **`orderbook_delta`:**
 ```json
@@ -244,10 +244,59 @@ Prices in USD (0.0–1.0). Sizes in dollar amounts. Action: `Snapshot`.
 | Field | Notes |
 |---|---|
 | `price_dollars` | Price level being updated |
-| `delta_fp` | **Signed change** in dollar size (not absolute) |
+| `delta_fp` | **Signed change** in contract count (not absolute) |
 | `side` | `yes` → bid side; `no` → ask side (complemented) |
 | `ts` | RFC3339 (optional) |
 
-Action: `delta_fp > 0` → `Update`; `delta_fp ≤ 0` → `Delete` (qty=0).
+Action: `Update`, preserving the signed `delta_fp`. The book routes Kalshi
+updates to `update_kalshi_order`, which applies `new_qty = old_qty + delta_fp`
+and removes the price level only when the resulting quantity reaches zero.
 
 See `velociraptor-kalshi` for the YES+NO complement relation and two-sided book reconstruction.
+
+### Kalshi private user channels (`user_orders` + `fill`)
+
+Same endpoint and auth as market data. Channel names: `user_orders`
+(order lifecycle) and `fill` (our fills). **Omit `market_tickers` to
+subscribe account-wide** — an empty array subscribes to nothing
+(`KalshiSubMsgBuilder` omits the field when no ticker was added).
+
+```json
+{"id":1,"cmd":"subscribe","params":{"channels":["user_orders","fill"]}}
+```
+
+**`user_order`** (→ `UserEvent::OrderUpdate`, exchange `"kalshi"`):
+
+```json
+{"type":"user_order","sid":22,"msg":{
+  "order_id":"ee58...","ticker":"KXBTC15M-26APR160700-00",
+  "status":"resting","side":"yes","book_side":"bid",
+  "yes_price_dollars":"0.3500",
+  "fill_count_fp":"0.00","remaining_count_fp":"10.00","initial_count_fp":"10.00",
+  "client_order_id":"my-order-1",
+  "created_ts_ms":1733047200000,"last_updated_ts_ms":1733047500000
+}}
+```
+
+Status map: `resting` → `New` (or `PartiallyFilled` when `fill_count_fp > 0`),
+`executed` → `Filled`, `canceled` → `Canceled`.
+
+**`fill`** (→ `UserEvent::Fill`, exchange `"kalshi"`):
+
+```json
+{"type":"fill","sid":13,"msg":{
+  "trade_id":"d91b...","order_id":"ee58...",
+  "market_ticker":"KXBTC15M-26APR160700-00",
+  "is_taker":true,"side":"yes","action":"buy","book_side":"bid",
+  "yes_price_dollars":"0.750","count_fp":"278.00","fee_cost":"0.1200",
+  "post_position_fp":"500.00","ts_ms":1671899397000,"subaccount":3
+}}
+```
+
+Both are normalised to the **YES perspective**: `px = yes_price_dollars`;
+side from `(side, action)` — buy YES / sell NO ⇒ `Buy`, sell YES / buy NO ⇒
+`Sell` — falling back to `book_side` (`bid`/`ask`) then `side` alone. The
+fill's raw contract-side context (`side`, `action`, `is_taker`,
+`post_position_fp`, `subaccount`) rides in `UserEvent::Fill::maker_orders`.
+Parsed by `KalshiMessageParser::parse_user_order` / `parse_user_fill`
+(`orderbook/src/exchanges/kalshi/msg_parser.rs`).

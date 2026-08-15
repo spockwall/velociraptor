@@ -103,13 +103,39 @@ Channels and tickers are **separate arrays**. Concatenating (`"orderbook_delta:T
 {
   "id": 1, "cmd": "subscribe",
   "params": {
-    "channels": ["orderbook_delta"],
+    "channels": ["orderbook_delta", "trade"],
     "market_tickers": ["KXBTC15M-26APR160700-00", "KXETH15M-26APR160700-00"]
   }
 }
 ```
 
 Ping: server-initiated `{"type":"ping"}` every ~10s; the parser detects via `is_ping()` and the connection sends a WS pong control frame automatically.
+
+## Private user channels (`user_orders` + `fill`)
+
+Same WS endpoint + RSA-PSS auth as market data. `orderbook_server` spawns one
+persistent account-wide connection (`spawn_kalshi_user_channel`,
+`zmq_server/src/setup/kalshi.rs`) next to the Polymarket user channel —
+outer supervisor with exponential backoff (1s → 60s cap), inner
+`KalshiClient`. Subscribe **omits `market_tickers`** (account-wide; an empty
+array would subscribe to nothing):
+
+```json
+{"id":1,"cmd":"subscribe","params":{"channels":["user_orders","fill"]}}
+```
+
+`KalshiMessageParser` maps `user_order` → `UserEvent::OrderUpdate` and
+`fill` → `UserEvent::Fill` (exchange `"kalshi"`), normalised to the YES
+perspective: `px = yes_price_dollars`, side from `(side, action)` — buy YES /
+sell NO ⇒ `Buy` — falling back to `book_side` then `side`. Raw contract-side
+context (`side`/`action`/`is_taker`/`post_position_fp`/`subaccount`) rides in
+`Fill::maker_orders`. Wire payloads: see `velociraptor-wire-formats`.
+
+Downstream is the shared exchange-agnostic pipeline: main engine bus → ZMQ
+PUB `user.kalshi.fill` / `user.kalshi.order_update` → Redis `events:fills` /
+`events:orders` → `GET /api/events/{fills,orders}` → frontend
+`/account/fills` + `/account/orders` (exchange filter chips: all / polymarket
+/ kalshi).
 
 ## Orderbook mechanism (complement relation)
 
@@ -124,7 +150,10 @@ Wire → book mapping (always from YES perspective):
 | `delta side:yes` | Bid | `price_dollars` |
 | `delta side:no` | Ask | `1 - price_dollars` |
 
-Sizes copied through (dollars, not contracts). Negative deltas → `OrderbookAction::Delete` with `qty=0`.
+Sizes are fixed-point contract counts. Deltas preserve their sign and use
+`OrderbookAction::Update`; `update_kalshi_order` applies
+`new_qty = old_qty + delta` and removes a level only when the resulting quantity
+reaches zero.
 
 After parsing:
 - **Best bid** = max `yes_dollars_fp.price`
@@ -164,12 +193,13 @@ cargo run --example kalshi_orderbook --release -- \
 ## Recorder (`kalshi_recorder`)
 
 `orderbook/src/bin/kalshi_recorder.rs` — Kalshi analogue of `polymarket_recorder`.
-Streams each rolling window via `run_rolling_scheduler` and writes snapshot-only
-mpack files (Kalshi emits no trade events; single book per window, no up/down
-split):
+Streams each rolling window via `run_rolling_scheduler` and writes orderbook
+snapshots plus immediate public `trade` events. The market remains a single
+YES-perspective book, so there is no up/down file split:
 
 ```
 {storage.base_path}/{series}/{YYYY-MM-DD}/{HH:MM}-{HH:MM}.mpack[.zst]
+                                           {HH:MM}-{HH:MM}-trades.mpack[.zst]
 ```
 
 ```bash

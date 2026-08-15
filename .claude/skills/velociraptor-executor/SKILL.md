@@ -44,8 +44,8 @@ hit the Kalshi client.
 | `Place` | `POST /portfolio/events/orders` (limit only) | `POST /order` (EIP-712 signed) |
 | `PlaceBatch` | `POST /portfolio/events/orders/batched` | iterate `place` |
 | `Update` | `GET` order → `POST /portfolio/events/orders/{id}/amend` | Internal — emulate via cancel+place |
-| `Cancel` | `DELETE /portfolio/orders/{id}` (idempotent: 404 → Canceled) | SDK `cancel_order` |
-| `CancelAll` | list `GET /portfolio/orders` → DELETE each | `DELETE /cancel-all` |
+| `Cancel` | `DELETE /portfolio/events/orders/{id}` (V2; idempotent: 404 → Canceled) | SDK `cancel_order` |
+| `CancelAll` | list `GET /portfolio/orders?status=resting` → DELETE each | `DELETE /cancel-all` |
 | `CancelMarket` | list → DELETE each row matching the ticker | `DELETE /cancel-market-orders` |
 | `Heartbeat` | static ack (Kalshi REST has no heartbeat) | static ack |
 
@@ -53,8 +53,9 @@ Kalshi conventions (`executor/src/rest/kalshi.rs`):
 - **symbol** = UPPERCASE Kalshi **market** ticker (e.g. `KXBTC15M-…-15` or
   `KXMENWORLDCUP-26-AR`), NOT the event ticker — a wrong/event ticker 404s
   `market_not_found`.
-- **side** `Buy`→`bid`, `Sell`→`ask` (the orders-list reports `yes`/`no`, which
-  amend remaps back to bid/ask).
+- **side** `Buy`→`bid`, `Sell`→`ask`. Amend recovers the side from the order
+  row preferring `book_side` (already bid/ask) → `outcome_side` (yes/no) →
+  the deprecated `side` field (Kalshi is removing `side`/`action`).
 - **px** in dollars, 4-dp string (`"0.5600"`); **qty** = contract count, 2-dp.
 - `self_trade_prevention_type` is **required** (sent as `taker_at_cross`).
 - **kind**: every order is sent as a limit on the wire (`price` + `time_in_force`,

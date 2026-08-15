@@ -22,6 +22,8 @@ When `redis.enabled: true`, `orderbook_server` writes on every engine tick:
 | `system:metrics` | list | Host monitor samples (msgpack), capped 2880 ≈ 24h — written by the **backend** sampler, not orderbook_server (see "System monitor" below) |
 | `system:error_logs` | list | Recent error-log entries (msgpack `LogEntry`), capped 2000 — written by the **backend** error-log tailer (see "Error logs" below) |
 | `system:error_log_cursors` | hash | Tailer read cursor per service: field = service, value = `"{YYYY-MM-DD}:{byte_offset}"`. Lets the backend resume the daily `.error.log` in place across restarts |
+| `pm:redeem:status` | string | Latest auto-redeem watcher status (JSON) — written by the **backend** redeem watcher (see "Polymarket auto-redeem watcher" below) |
+| `pm:redeem:first_seen:{wallet}` | hash | field = position asset (token id), value = unix secs first seen redeemable. Persists the watcher's stuck timers across backend restarts |
 
 `{slug}` is the STABLE identifier:
 - Static exchanges (`binance`/`binance_spot`/`okx`/`hyperliquid`): exchange-native symbol (`btcusdt`, `BTC-USDT`).
@@ -73,6 +75,7 @@ cargo run --bin backend --release -- --config configs/dev/config.yaml
 | `GET` | `/api/monitor` | Live host CPU / memory / disk + systemd unit status (no Redis read) |
 | `GET` | `/api/monitor/history?limit=N` | Recent monitor samples, newest-first (default 720, max 2880) |
 | `GET` | `/api/logs/errors?limit=N` | Recent error-log entries across all services, newest-first (default 200, max 2000) |
+| `GET` | `/api/pm/redeem-status` | Latest Polymarket auto-redeem watcher status (404 until first poll / when disabled) |
 
 `:exchange` matches lowercase enum name (`binance`, `binance_spot`, `okx`, `polymarket`, `hyperliquid`, `kalshi`). `:symbol` is the stable slug: exchange-native symbol for static exchanges, **`base_slug` for Polymarket**, **`series` for Kalshi**.
 
@@ -116,6 +119,28 @@ Every 5s, for each watched service (`backend`, `server`, `executor`, the four re
 - writes the advanced cursor back.
 
 Caching the cursor in Redis (not just memory) means a backend restart resumes in place instead of re-emitting the whole file. The cursor's **date** component is what makes daily rotation correct: when the day rolls over the file name changes, the cached date no longer matches today, so the new file starts at offset 0. A fresh deployment (no cursor) starts at the *end* of today's file so it doesn't dump a day of history on the first tick. Only complete (newline-terminated) lines are consumed, so a half-written final line is re-read whole next tick. `GET /api/logs/errors` just reads the list back — cheap and not cursor-consuming, so any number of frontend clients can poll it. The frontend Logs page renders it as a filterable (per-service) table.
+
+## Polymarket auto-redeem watcher
+
+`backend/src/routes/redeem.rs::watch_loop` is a third background task spawned by `bin/backend.rs`. Polymarket normally auto-redeems winning positions within a few minutes of resolution (observed ~2 min on updown markets); when their pipeline breaks, winning shares sit unconverted. Every `poll_secs` the watcher hits the public data-api (`/positions?user={w}&redeemable=true`) for each watched wallet and:
+
+- times each **winning** redeemable position (`currentValue >= min_value_usd`) via the per-wallet hash `pm:redeem:first_seen:{wallet}` — persisted so restarts don't reset the clocks. Losing positions are also `redeemable: true` upstream but worth $0 and never auto-redeemed, so they're excluded by the value filter (never alert);
+- ERROR-logs once per stuck episode when a position stays redeemable past `alert_after_secs` (default 900) — this lands in `backend/{day}.error.log`, gets tailed onto `system:error_logs`, and shows on the frontend Logs page;
+- INFO-logs and drops the timer when a position leaves the redeemable set (auto-redeem caught up, or manual redeem);
+- writes the full status blob (JSON, per-wallet `stuck_count` / `stuck_value_usd` / positions with `waiting_secs`) to `pm:redeem:status`, read by `GET /api/pm/redeem-status`;
+- on a data-api fetch failure, skips the reconcile for that wallet (timers kept, nothing cleared) and reports `{ok: false, error}` in the status.
+
+Wallets watched = `backend.redeem_watch.wallets` (config) + the credentials wallet from `--polymarket-credentials` (env `POLYMARKET_CREDENTIALS_FILE`, default `credentials/dev/polymarket.yaml`): `funder` — the **proxy wallet** the data-api keys positions by — falling back to `address`. No credentials and no configured wallets → the watcher logs and doesn't start.
+
+```yaml
+backend:
+  redeem_watch:
+    enabled: true
+    poll_secs: 60
+    alert_after_secs: 900   # stuck threshold; healthy auto-redeem clears in ~2 min
+    min_value_usd: 1.0      # ignore losing/dust positions
+    wallets: []             # extra proxy wallets besides the credentials one
+```
 
 ## Backend heartbeat
 
