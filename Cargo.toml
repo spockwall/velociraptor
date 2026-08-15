@@ -3,6 +3,8 @@ members = ["libs","orderbook","recorder","executor","backend","zmq_server"]
 resolver = "2"
 
 [workspace.dependencies]
+libs = { path = "libs", features = ["redis", "logging"] }
+
 anyhow = "1.0"
 async-trait = "0.1"
 base64 = "0.22.1"
