@@ -7,8 +7,8 @@ license = {workspace = true}
 
 [dependencies]
 libs = { workspace = true }
-orderbook = { path = "../orderbook" }
-recorder = { path = "../recorder" }
+orderbook = { workspace = true }
+recorder = { workspace = true }
 tokio = { workspace = true }
 futures-util = { workspace = true }
 serde = { workspace = true }

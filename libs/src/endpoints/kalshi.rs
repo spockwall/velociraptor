@@ -33,13 +33,14 @@ pub mod kalshi {
         pub const EVENTS_ORDERS: &str = "/portfolio/events/orders";
         /// POST — create a batch of orders.
         pub const EVENTS_ORDERS_BATCHED: &str = "/portfolio/events/orders/batched";
-        /// Prefix — append `{order_id}` (DELETE batch-cancel) or
-        /// `{order_id}` + [`AMEND_SUFFIX`] (POST amend).
+        /// Prefix — append `{order_id}` for single cancel (DELETE, the V2
+        /// cancel endpoint) or `{order_id}` + [`AMEND_SUFFIX`] (POST amend).
         pub const EVENTS_ORDER_BY_ID: &str = "/portfolio/events/orders/";
         /// Suffix appended after `{order_id}` to amend an existing order.
         pub const AMEND_SUFFIX: &str = "/amend";
-        /// Prefix — append `{order_id}` for single cancel (DELETE) / single
-        /// get (GET). Note this is the non-`events` path per the API docs.
+        /// Prefix — append `{order_id}` for single **get** (GET). Read-only:
+        /// DELETE on this path is the deprecated V1 cancel and now 410s
+        /// `deprecated_v1_order_endpoint` — cancel via [`EVENTS_ORDER_BY_ID`].
         pub const ORDER_BY_ID: &str = "/portfolio/orders/";
 
         // Markets (public — strike/cap/floor lookup)

@@ -245,13 +245,17 @@ export interface UserFill {
     exchange: string;
     taker_oid: string | null;
     client_oid: string | null;
-    exchange_oid: string;
+    exchange_oid: string | null;
+    trade_id: string | null;
     symbol: string;
     side: Side;
     px: number;
     qty: number;
     fee: number;
-    ts_ns: number;
+    /** Exchange-stamped fill time in Unix ns (0 when unavailable). */
+    ex_timestamp: number;
+    /** Local receive time in Unix ns. */
+    recv_timestamp: number;
     trade_status: string | null;
     maker_orders: unknown | null;
 }
@@ -268,7 +272,10 @@ export interface UserOrderUpdate {
     qty: number;
     filled: number;
     status: OrderStatus;
-    ts_ns: number;
+    /** Exchange-stamped event time in Unix ns (0 when unavailable). */
+    ex_timestamp: number;
+    /** Local receive time in Unix ns. */
+    recv_timestamp: number;
 }
 
 export type UserEvent = UserFill | UserOrderUpdate;

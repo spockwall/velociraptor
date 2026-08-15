@@ -8,7 +8,7 @@
 //! `#[ignore]`. Read-only tests (`get_orders`, `order_status`, `heartbeat`,
 //! `test_tokens_by_slug`) run on plain `cargo test`.
 //!
-//! Credentials: read entirely from `credentials/polymarket.yaml` via
+//! Credentials: read entirely from `credentials/dev/polymarket.yaml` via
 //! `libs::credentials::PolymarketCredentials::load()`. The yaml's
 //! `eth_priv_key` is required for the SDK's `authenticate()` step.
 
@@ -19,12 +19,12 @@ use libs::endpoints::polymarket::polymarket as poly_ep;
 use libs::endpoints::polymarket::polymarket::gamma;
 use libs::protocol::orders::{OrderKind, PlaceOne, Side, Tif};
 
-/// Workspace-relative path to `credentials/polymarket.yaml`.
+/// Workspace-relative path to `credentials/dev/polymarket.yaml`.
 fn creds_path() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("workspace root")
-        .join("credentials/polymarket.yaml")
+        .join("credentials/dev/polymarket.yaml")
 }
 
 /// Build an authenticated `PolymarketRestClient`. `PolymarketRestClient::new`
@@ -34,11 +34,11 @@ async fn build_client() -> PolymarketRestClient {
     let creds = PolymarketCredentials::load(creds_path());
     assert!(
         !creds.address.is_empty(),
-        "polymarket address missing from credentials/polymarket.yaml"
+        "polymarket address missing from credentials/dev/polymarket.yaml"
     );
     assert!(
         creds.eth_priv_key.as_deref().is_some_and(|s| !s.is_empty()),
-        "polymarket eth_priv_key missing from credentials/polymarket.yaml"
+        "polymarket eth_priv_key missing from credentials/dev/polymarket.yaml"
     );
     PolymarketRestClient::new(creds, poly_ep::BASE_URL)
         .await

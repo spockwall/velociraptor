@@ -67,6 +67,78 @@ pub struct KalshiTradeMsg {
     pub ts_ms: i64,
 }
 
+/// Payload of a `type: "user_order"` message on the private `user_orders`
+/// channel — one event per order create / fill / cancel / expiry.
+///
+/// Kalshi's matching engine normalises every order to a bid on the YES or NO
+/// book, so `book_side` ("bid" / "ask") is already the placement on the
+/// unified YES-perspective book and `yes_price_dollars` is already the
+/// YES-perspective price.
+#[derive(Debug, Deserialize)]
+pub struct KalshiUserOrderMsg {
+    pub order_id: String,
+    pub ticker: String,
+    /// Lifecycle status: "resting" | "canceled" | "executed".
+    pub status: String,
+    /// Placement on the unified YES-perspective book: "bid" | "ask".
+    #[serde(default)]
+    pub book_side: Option<String>,
+    /// Contract side: "yes" | "no". Fallback when `book_side` is absent.
+    #[serde(default)]
+    pub side: Option<String>,
+    /// Present on some payloads: "buy" | "sell" action on `side`.
+    #[serde(default)]
+    pub action: Option<String>,
+    pub yes_price_dollars: String,
+    #[serde(default)]
+    pub fill_count_fp: Option<String>,
+    #[serde(default)]
+    pub initial_count_fp: Option<String>,
+    #[serde(default)]
+    pub client_order_id: Option<String>,
+    #[serde(default)]
+    pub created_ts_ms: Option<i64>,
+    #[serde(default)]
+    pub last_updated_ts_ms: Option<i64>,
+}
+
+/// Payload of a `type: "fill"` message on the private user-fills channel —
+/// sent immediately when one of our orders is (partially) filled.
+#[derive(Debug, Deserialize)]
+pub struct KalshiUserFillMsg {
+    pub trade_id: String,
+    pub order_id: String,
+    pub market_ticker: String,
+    #[serde(default)]
+    pub is_taker: Option<bool>,
+    /// Contract side the order is on: "yes" | "no".
+    pub side: String,
+    /// "buy" | "sell" action on `side` (older payloads may omit it).
+    #[serde(default)]
+    pub action: Option<String>,
+    /// Placement on the unified YES-perspective book: "bid" | "ask".
+    #[serde(default)]
+    pub book_side: Option<String>,
+    pub yes_price_dollars: String,
+    pub count_fp: String,
+    /// Exchange fee in dollars as a decimal string.
+    #[serde(default, alias = "fee")]
+    pub fee_cost: Option<String>,
+    /// Contract position after this fill, from `side`'s perspective.
+    #[serde(default)]
+    pub post_position_fp: Option<String>,
+    #[serde(default)]
+    pub client_order_id: Option<String>,
+    /// Deprecated Unix timestamp in seconds.
+    #[serde(default)]
+    pub ts: Option<i64>,
+    /// Fill timestamp in Unix milliseconds.
+    #[serde(default)]
+    pub ts_ms: Option<i64>,
+    #[serde(default)]
+    pub subaccount: Option<i64>,
+}
+
 /// Top-level WebSocket message envelope from Kalshi.
 ///
 /// All event messages carry `type` + `sid` + `seq` + `msg`.

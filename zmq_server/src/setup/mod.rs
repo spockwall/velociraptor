@@ -16,7 +16,8 @@
 //!   see the per-window forward hooks in [`polymarket`] / [`kalshi`].
 //! - [`polymarket`] — Polymarket rolling Up/Down windows + the account-wide
 //!   user-event channel.
-//! - [`kalshi`] — Kalshi rolling 15-min windows.
+//! - [`kalshi`] — Kalshi rolling 15-min windows + the account-wide
+//!   user-event channel (`user_orders` + `fill`).
 //! - [`rolling`] — crate-private helpers shared by the two rolling-market
 //!   plumbing modules: stale-label eviction, deferred (boundary-aligned)
 //!   label registration, the per-window forward-hook pair, and the
@@ -31,6 +32,6 @@ mod rolling;
 
 pub use bootstrap::{attach_recorder, attach_zmq, build_system};
 pub use exchanges::{add_binance, add_binance_spot, add_coinbase, add_hyperliquid, add_okx};
-pub use kalshi::spawn_kalshi_schedulers;
+pub use kalshi::{spawn_kalshi_schedulers, spawn_kalshi_user_channel};
 pub use polymarket::{spawn_polymarket_schedulers, spawn_polymarket_user_channel};
 pub use redis_attach::attach_redis;

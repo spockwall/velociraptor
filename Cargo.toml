@@ -4,6 +4,8 @@ resolver = "2"
 
 [workspace.dependencies]
 libs = { path = "libs", features = ["redis", "logging"] }
+orderbook = { path = "orderbook" }
+recorder = { path = "recorder" }
 
 anyhow = "1.0"
 async-trait = "0.1"

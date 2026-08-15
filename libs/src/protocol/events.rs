@@ -118,7 +118,10 @@ pub enum UserEvent {
         trade_status: Option<String>,
         /// Exchange-specific extension data, JSON-encoded. Polymarket
         /// populates this with the trade's `maker_orders` list (a
-        /// `Vec<PolyMakerOrder>`). Other exchanges set `None`.
+        /// `Vec<PolyMakerOrder>`). Kalshi populates it with the raw
+        /// contract-side context (`side`, `action`, `is_taker`,
+        /// `post_position_fp`, `subaccount`) since the fill's `side`/`px`
+        /// are normalised to the YES perspective. Other exchanges set `None`.
         ///
         /// Kept opaque (`serde_json::Value`) so `libs::protocol` stays
         /// exchange-agnostic.

@@ -23,8 +23,8 @@ use orderbook::StreamEngine;
 use tracing::error;
 use zmq_server::setup::{
     add_binance, add_binance_spot, add_coinbase, add_hyperliquid, add_okx, attach_recorder,
-    attach_redis, attach_zmq, build_system, spawn_kalshi_schedulers, spawn_polymarket_schedulers,
-    spawn_polymarket_user_channel,
+    attach_redis, attach_zmq, build_system, spawn_kalshi_schedulers, spawn_kalshi_user_channel,
+    spawn_polymarket_schedulers, spawn_polymarket_user_channel,
 };
 use zmq_server::StreamSystemConfig;
 
@@ -167,6 +167,19 @@ async fn run(cfg: Config, args: &Args) -> Result<()> {
         cfg.redis.trade_cap,
         Some(system.engine_bus()),
     );
+
+    // Kalshi user channels — single persistent WS subscribed to the private
+    // `user_orders` + `fill` channels (account-wide), forwards UserEvents onto
+    // the main engine bus so they publish as `user.kalshi.{kind}` and land in
+    // Redis `events:orders` / `events:fills`.
+    let _kal_user = libs::credentials::KalshiCredentials::try_load(&args.kalshi_credentials)
+        .and_then(|c| spawn_kalshi_user_channel(c, system.message_sender()));
+    if _kal_user.is_none() {
+        tracing::info!(
+            path = %args.kalshi_credentials,
+            "Kalshi user channel: credentials missing or empty — skipping"
+        );
+    }
 
     // ── Run until Ctrl-C or engine error ─────────────────────────────────────
 

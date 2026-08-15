@@ -122,11 +122,20 @@ impl KalshiRestClient {
         serde_json::from_slice(&bytes).map_err(map_internal)
     }
 
-    /// Fetch every open order row (one page, `limit=100`). Shared by
-    /// `get_orders`, `cancel_all`, and `cancel_market`.
+    /// Fetch every **open** order row (one page, `limit=100`). Shared by
+    /// `get_orders`, `cancel_all`, and `cancel_market` — all three want live
+    /// orders only, so filter to `status=resting`: without it the endpoint
+    /// also returns executed/canceled history, which would inflate
+    /// open-order risk reconciliation and make cancel sweeps re-cancel
+    /// settled orders forever.
     async fn list_rows(&self) -> Result<Vec<OrderRow>, OrderError> {
         let resp: GetOrdersResp = self
-            .request::<(), _>(Method::GET, ep::PORTFOLIO_ORDERS, Some("limit=100"), None)
+            .request::<(), _>(
+                Method::GET,
+                ep::PORTFOLIO_ORDERS,
+                Some("status=resting&limit=100"),
+                None,
+            )
             .await?;
         Ok(resp.orders)
     }
@@ -404,10 +413,15 @@ struct AmendResp {
     remaining_count: f64,
 }
 
+/// Response of the V2 cancel (`DELETE /portfolio/events/orders/{id}`):
+/// a flat `{order_id, client_order_id, reduced_by, ts_ms}` — no `order`
+/// envelope like the deprecated V1 cancel had.
 #[derive(Deserialize)]
-struct CancelResp {
+struct CancelOrderV2Resp {
     #[serde(default)]
-    order: Option<OrderRow>,
+    client_order_id: String,
+    // `order_id`, `reduced_by`, `ts_ms` are echoed too; we already hold the
+    // id and don't use the rest (serde ignores unknown fields).
 }
 
 #[derive(Deserialize)]
@@ -451,10 +465,17 @@ struct OrderRow {
     client_order_id: String,
     #[serde(default)]
     ticker: String,
-    /// Kalshi sends YES/NO sides; we surface `bid`/`ask` semantics via the
-    /// `side` string when present (used to reconstruct an amend).
+    /// Legacy YES/NO side field. Deprecated by Kalshi (scheduled for removal)
+    /// in favour of `outcome_side` + `book_side`; kept as a fallback.
     #[serde(default)]
     side: String,
+    /// `"bid"` / `"ask"` — placement on the unified YES-perspective book.
+    /// Preferred source when reconstructing an amend.
+    #[serde(default)]
+    book_side: String,
+    /// `"yes"` / `"no"` — which contract the order is on.
+    #[serde(default)]
+    outcome_side: String,
     #[serde(default)]
     yes_price_dollars: Option<String>,
     #[serde(default)]
@@ -474,6 +495,15 @@ impl OrderRow {
             self.remaining_count_fp,
             self.initial_count_fp,
         )
+    }
+
+    /// Resolve the `bid`/`ask` side the create/amend endpoints require.
+    /// Prefers `book_side` (already bid/ask), then `outcome_side` (yes/no),
+    /// then the deprecated `side` field (either vocabulary).
+    fn bid_ask_side(&self) -> Option<&'static str> {
+        order_row_side_to_kalshi(&self.book_side)
+            .or_else(|| order_row_side_to_kalshi(&self.outcome_side))
+            .or_else(|| order_row_side_to_kalshi(&self.side))
     }
 }
 
@@ -591,14 +621,15 @@ impl RestOrderClient for KalshiRestClient {
             .await?;
         let row = cur.order;
 
-        // Amend wants `bid`/`ask`; the orders list reports `yes`/`no`.
-        let side = order_row_side_to_kalshi(&row.side);
+        // Amend wants `bid`/`ask`; recover it from the order row
+        // (book_side → outcome_side → deprecated side).
+        let side = row.bid_ask_side();
         if row.ticker.is_empty() || side.is_none() {
             return Err(OrderError::Internal {
                 message: format!(
                     "kalshi amend: could not recover ticker/side from live order \
-                     (ticker={:?}, side={:?})",
-                    row.ticker, row.side
+                     (ticker={:?}, book_side={:?}, outcome_side={:?}, side={:?})",
+                    row.ticker, row.book_side, row.outcome_side, row.side
                 ),
             });
         }
@@ -656,13 +687,15 @@ impl RestOrderClient for KalshiRestClient {
     }
 
     async fn cancel(&self, exchange_oid: &str) -> Result<OrderAck, OrderError> {
-        let path = format!("{}{}", ep::ORDER_BY_ID, exchange_oid);
+        // V2 cancel. The V1 path (`DELETE /portfolio/orders/{id}`) is
+        // deprecated and 410s `deprecated_v1_order_endpoint`.
+        let path = format!("{}{}", ep::EVENTS_ORDER_BY_ID, exchange_oid);
         let result = self
-            .request::<(), CancelResp>(Method::DELETE, &path, None, None)
+            .request::<(), CancelOrderV2Resp>(Method::DELETE, &path, None, None)
             .await;
 
         let client_oid = match result {
-            Ok(resp) => resp.order.map(|o| o.client_order_id).unwrap_or_default(),
+            Ok(resp) => resp.client_order_id,
             // Cancel is idempotent: a 404 means the order is already gone
             // (filled / expired / cancelled in a prior pass), which is exactly
             // the end state cancel wants. Treat it as success rather than
@@ -885,6 +918,45 @@ mod tests {
         assert_eq!(market_tif_to_kalshi(Tif::Ioc), "immediate_or_cancel");
         assert_eq!(market_tif_to_kalshi(Tif::Gtc), "immediate_or_cancel");
         assert_eq!(market_tif_to_kalshi(Tif::Gtd), "immediate_or_cancel");
+    }
+
+    #[test]
+    fn cancel_v2_resp_parses_flat_shape() {
+        // V2 cancel returns a flat body — no `order` envelope.
+        let resp: CancelOrderV2Resp = serde_json::from_str(
+            r#"{"order_id":"o1","client_order_id":"c1","reduced_by":"10.00","ts_ms":1715793660456}"#,
+        )
+        .unwrap();
+        assert_eq!(resp.client_order_id, "c1");
+
+        // client_order_id may be absent (e.g. order placed without one).
+        let bare: CancelOrderV2Resp =
+            serde_json::from_str(r#"{"order_id":"o1","reduced_by":"1.00","ts_ms":1}"#).unwrap();
+        assert_eq!(bare.client_order_id, "");
+    }
+
+    #[test]
+    fn order_row_side_prefers_book_side_over_deprecated_side() {
+        let row: OrderRow = serde_json::from_str(
+            r#"{"order_id":"o1","ticker":"T","book_side":"ask","outcome_side":"no","side":"yes"}"#,
+        )
+        .unwrap();
+        // book_side wins even when the deprecated `side` disagrees.
+        assert_eq!(row.bid_ask_side(), Some("ask"));
+
+        // book_side absent → outcome_side (yes/no vocabulary).
+        let row: OrderRow =
+            serde_json::from_str(r#"{"order_id":"o1","ticker":"T","outcome_side":"no"}"#).unwrap();
+        assert_eq!(row.bid_ask_side(), Some("ask"));
+
+        // only the deprecated field present → still resolves.
+        let row: OrderRow =
+            serde_json::from_str(r#"{"order_id":"o1","ticker":"T","side":"yes"}"#).unwrap();
+        assert_eq!(row.bid_ask_side(), Some("bid"));
+
+        // nothing present → None.
+        let row: OrderRow = serde_json::from_str(r#"{"order_id":"o1","ticker":"T"}"#).unwrap();
+        assert_eq!(row.bid_ask_side(), None);
     }
 
     #[test]

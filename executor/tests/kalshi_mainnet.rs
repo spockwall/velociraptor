@@ -24,14 +24,15 @@ use libs::protocol::orders::{OrderKind, PlaceOne, Side, Tif};
 // `KXMENWORLDCUP-26`. Discover valid tickers with the `markets_for_event` test.
 // Must be UPPERCASE and reference a single market, else Kalshi 404s
 // `market_not_found`.
-const MARKET_TICKER: &str = "KXMENWORLDCUP-26-AR";
+const EVENT_TICKER: &str = "KXNEWPOPE-70";
+const MARKET_TICKER: &str = "KXNEWPOPE-70-PERD";
 
 /// Workspace-relative path to `credentials/kalshi.yaml`.
 fn creds_path() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("workspace root")
-        .join("credentials/kalshi.yaml")
+        .join("credentials/dev/kalshi.yaml")
 }
 
 /// Build a `KalshiRestClient`. Sync — RSA-PSS auth is local, no `authenticate()`.
@@ -88,14 +89,12 @@ async fn get_orders_returns_array() {
 ///     -- --nocapture markets_for_event
 #[tokio::test]
 async fn markets_for_event() {
-    const EVENT: &str = "KXMENWORLDCUP-26";
-
     let client = build_client();
     let markets = client
-        .markets_for_event(EVENT)
+        .markets_for_event(EVENT_TICKER)
         .await
         .expect("markets_for_event should succeed");
-    eprintln!("event {EVENT}: {} market(s)", markets.len());
+    eprintln!("event {EVENT_TICKER}: {} market(s)", markets.len());
     for m in &markets {
         eprintln!(
             "  ticker={} status={} yes_bid={:?} yes_ask={:?} title={:?}",
@@ -121,7 +120,7 @@ async fn place_order() {
     let ticker = MARKET_TICKER.to_string();
     let side = Side::Buy;
     let qty = 10.0; // contracts
-    let px = 0.05; // dollars
+    let px = 0.02; // dollars
 
     let client = build_client();
     let client_oid = format!("kalshi-mainnet-{}", chrono::Utc::now().timestamp_millis());
@@ -203,7 +202,7 @@ async fn place_batch_orders() {
             symbol: ticker.clone(),
             side: Side::Buy,
             kind: OrderKind::Limit,
-            px: 0.05,
+            px: 0.01,
             qty: 5.0,
             tif: Tif::Gtc,
         },
@@ -212,7 +211,7 @@ async fn place_batch_orders() {
             symbol: ticker,
             side: Side::Buy,
             kind: OrderKind::Limit,
-            px: 0.06,
+            px: 0.15,
             qty: 5.0,
             tif: Tif::Gtc,
         },

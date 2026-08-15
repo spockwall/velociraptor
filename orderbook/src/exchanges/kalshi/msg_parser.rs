@@ -2,10 +2,11 @@ use crate::connection::{BaseClientMessage, MsgParserTrait};
 use crate::exchanges::kalshi::types::{
     KalshiCfBenchmarksMessage, KalshiCfBenchmarksSourceValue, KalshiCfBenchmarksValue,
     KalshiCfBenchmarksValueMsg, KalshiDeltaMsg, KalshiEnvelope, KalshiSnapshotMsg, KalshiTradeMsg,
+    KalshiUserFillMsg, KalshiUserOrderMsg,
 };
 use crate::types::orderbook::{GenericOrder, OrderbookAction, OrderbookUpdate, StreamMessage};
 use anyhow::Result;
-use libs::protocol::{ExchangeName, LastTradePrice, TradeId};
+use libs::protocol::{ExchangeName, LastTradePrice, OrderStatus, Side, TradeId, UserEvent};
 use libs::time::{now_ns, parse_rfc3339_to_ns};
 use tracing::{error, info, warn};
 
@@ -143,6 +144,8 @@ impl MsgParserTrait<StreamMessage> for KalshiMessageParser {
             "orderbook_snapshot" => self.parse_snapshot(envelope.msg),
             "orderbook_delta" => self.parse_delta(envelope.msg),
             "trade" => self.parse_trade(envelope.msg),
+            "user_order" => self.parse_user_order(envelope.msg),
+            "fill" => self.parse_user_fill(envelope.msg),
             "subscribed" | "subscribe_ack" => {
                 info!("Kalshi: subscription confirmed (sid={:?})", envelope.sid);
                 Ok(vec![])
@@ -370,6 +373,169 @@ impl KalshiMessageParser {
             exchange: self.exchange_name.clone(),
         })])
     }
+
+    // ── User channels (`user_orders` + `fill`) ────────────────────────────────
+
+    fn parse_user_order(&self, msg: serde_json::Value) -> Result<Vec<StreamMessage>> {
+        let o: KalshiUserOrderMsg = match serde_json::from_value(msg) {
+            Ok(o) => o,
+            Err(e) => {
+                error!("Kalshi: failed to deserialise user_order event: {e}");
+                return Ok(vec![]);
+            }
+        };
+
+        let Some(side) = kalshi_user_side(
+            o.side.as_deref(),
+            o.action.as_deref(),
+            o.book_side.as_deref(),
+        ) else {
+            warn!(
+                "Kalshi: user_order {} has no resolvable side (side={:?} action={:?} book_side={:?})",
+                o.order_id, o.side, o.action, o.book_side
+            );
+            return Ok(vec![]);
+        };
+
+        let px: f64 = o.yes_price_dollars.parse().unwrap_or(0.0);
+        let qty: f64 = parse_opt_fp(o.initial_count_fp.as_deref());
+        let filled: f64 = parse_opt_fp(o.fill_count_fp.as_deref());
+
+        Ok(vec![StreamMessage::UserEvent(UserEvent::OrderUpdate {
+            exchange: "kalshi".into(),
+            client_oid: o.client_order_id.unwrap_or_default(),
+            exchange_oid: o.order_id,
+            symbol: o.ticker,
+            side,
+            px,
+            qty,
+            filled,
+            status: kalshi_order_status(&o.status, filled),
+            ex_timestamp: ms_opt_to_ns(o.last_updated_ts_ms.or(o.created_ts_ms)),
+            recv_timestamp: now_ns(),
+        })])
+    }
+
+    fn parse_user_fill(&self, msg: serde_json::Value) -> Result<Vec<StreamMessage>> {
+        let f: KalshiUserFillMsg = match serde_json::from_value(msg) {
+            Ok(f) => f,
+            Err(e) => {
+                error!("Kalshi: failed to deserialise user fill event: {e}");
+                return Ok(vec![]);
+            }
+        };
+
+        let Some(side) = kalshi_user_side(
+            Some(f.side.as_str()),
+            f.action.as_deref(),
+            f.book_side.as_deref(),
+        ) else {
+            warn!(
+                "Kalshi: fill {} has no resolvable side (side={:?} action={:?} book_side={:?})",
+                f.trade_id, f.side, f.action, f.book_side
+            );
+            return Ok(vec![]);
+        };
+
+        let px: f64 = f.yes_price_dollars.parse().unwrap_or(0.0);
+        let qty: f64 = f.count_fp.parse().unwrap_or(0.0);
+        let fee: f64 = parse_opt_fp(f.fee_cost.as_deref());
+        let client_oid = f.client_order_id.filter(|id| !id.is_empty());
+        let ex_timestamp =
+            ms_opt_to_ns(f.ts_ms).max(f.ts.unwrap_or(0).saturating_mul(1_000_000_000));
+
+        // Raw contract-side context rides along as the exchange-specific
+        // extension blob — the normalised (side, px) above are YES-perspective,
+        // so this preserves what actually traded.
+        let extension = serde_json::json!({
+            "side": f.side,
+            "action": f.action,
+            "is_taker": f.is_taker,
+            "post_position_fp": f.post_position_fp,
+            "subaccount": f.subaccount,
+        });
+
+        Ok(vec![StreamMessage::UserEvent(UserEvent::Fill {
+            exchange: "kalshi".into(),
+            taker_oid: None,
+            client_oid,
+            exchange_oid: Some(f.order_id),
+            trade_id: Some(f.trade_id),
+            symbol: f.market_ticker,
+            side,
+            px,
+            qty,
+            fee,
+            ex_timestamp,
+            recv_timestamp: now_ns(),
+            trade_status: None,
+            maker_orders: Some(extension),
+        })])
+    }
+}
+
+/// Resolve a Kalshi user event's direction on the unified YES-perspective
+/// book (the same convention the public trade parser and orderbook use).
+///
+/// Preference order:
+/// 1. `(side, action)` — unambiguous: buying YES / selling NO ⇒ `Buy`,
+///    selling YES / buying NO ⇒ `Sell`.
+/// 2. `book_side` — Kalshi normalises orders to bids on the YES/NO books,
+///    so "bid" ⇒ `Buy`, "ask" ⇒ `Sell` on the YES-perspective book.
+/// 3. `side` alone — "yes" ⇒ `Buy`, "no" ⇒ `Sell` (matches how public
+///    trades map `taker_side`).
+fn kalshi_user_side(
+    side: Option<&str>,
+    action: Option<&str>,
+    book_side: Option<&str>,
+) -> Option<Side> {
+    let side = side.map(str::to_ascii_lowercase);
+    let action = action.map(str::to_ascii_lowercase);
+    match (side.as_deref(), action.as_deref()) {
+        (Some("yes"), Some("buy")) | (Some("no"), Some("sell")) => return Some(Side::Buy),
+        (Some("yes"), Some("sell")) | (Some("no"), Some("buy")) => return Some(Side::Sell),
+        _ => {}
+    }
+    match book_side.map(str::to_ascii_lowercase).as_deref() {
+        Some("bid") => return Some(Side::Buy),
+        Some("ask") => return Some(Side::Sell),
+        _ => {}
+    }
+    match side.as_deref() {
+        Some("yes") => Some(Side::Buy),
+        Some("no") => Some(Side::Sell),
+        _ => None,
+    }
+}
+
+/// Map Kalshi's order lifecycle status to the common `OrderStatus`.
+fn kalshi_order_status(status: &str, filled: f64) -> OrderStatus {
+    match status.to_ascii_lowercase().as_str() {
+        "resting" | "pending" => {
+            if filled > 0.0 {
+                OrderStatus::PartiallyFilled
+            } else {
+                OrderStatus::New
+            }
+        }
+        "canceled" | "cancelled" => OrderStatus::Canceled,
+        "executed" => OrderStatus::Filled,
+        "expired" => OrderStatus::Expired,
+        other => {
+            warn!("Kalshi: unrecognised order status '{other}', mapping to New");
+            OrderStatus::New
+        }
+    }
+}
+
+/// Parse an optional fixed-point decimal string, defaulting to `0.0`.
+fn parse_opt_fp(raw: Option<&str>) -> f64 {
+    raw.and_then(|s| s.parse().ok()).unwrap_or(0.0)
+}
+
+/// Convert optional Unix milliseconds to nanoseconds (`0` when absent).
+fn ms_opt_to_ns(ms: Option<i64>) -> i64 {
+    ms.unwrap_or(0).saturating_mul(1_000_000)
 }
 
 #[cfg(test)]
@@ -833,6 +999,205 @@ mod tests {
         assert_eq!(tickers.len(), 2);
         assert_eq!(tickers[0], "FED-23DEC-T3.00");
         assert_eq!(tickers[1], "PRES-2028");
+    }
+
+    /// Documented `user_order` payload from the private `user_orders` channel.
+    #[test]
+    fn parses_user_order_resting() {
+        let raw = r#"{
+            "type": "user_order",
+            "sid": 22,
+            "msg": {
+                "order_id": "ee587a1c-8b87-4dcf-b721-9f6f790619fa",
+                "user_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                "ticker": "FED-23DEC-T3.00",
+                "status": "resting",
+                "side": "yes",
+                "is_yes": true,
+                "outcome_side": "yes",
+                "book_side": "bid",
+                "yes_price_dollars": "0.3500",
+                "fill_count_fp": "0.00",
+                "remaining_count_fp": "10.00",
+                "initial_count_fp": "10.00",
+                "taker_fill_cost_dollars": "0.0000",
+                "maker_fill_cost_dollars": "0.0000",
+                "taker_fees_dollars": "0.0000",
+                "maker_fees_dollars": "0.0000",
+                "client_order_id": "my-order-1",
+                "created_time": "2024-12-01T10:00:00Z",
+                "created_ts_ms": 1733047200000,
+                "last_update_time": "2024-12-01T10:05:00Z",
+                "last_updated_ts_ms": 1733047500000,
+                "subaccount_number": 0
+            }
+        }"#;
+
+        let messages = parser().parse_message(raw).unwrap();
+        assert_eq!(messages.len(), 1);
+        let StreamMessage::UserEvent(UserEvent::OrderUpdate {
+            exchange,
+            client_oid,
+            exchange_oid,
+            symbol,
+            side,
+            px,
+            qty,
+            filled,
+            status,
+            ex_timestamp,
+            recv_timestamp,
+        }) = &messages[0]
+        else {
+            panic!("expected UserEvent::OrderUpdate, got {:?}", messages[0]);
+        };
+
+        assert_eq!(exchange, "kalshi");
+        assert_eq!(client_oid, "my-order-1");
+        assert_eq!(exchange_oid, "ee587a1c-8b87-4dcf-b721-9f6f790619fa");
+        assert_eq!(symbol, "FED-23DEC-T3.00");
+        assert_eq!(*side, Side::Buy);
+        assert!((px - 0.35).abs() < 1e-9);
+        assert!((qty - 10.0).abs() < 1e-9);
+        assert_eq!(*filled, 0.0);
+        assert_eq!(*status, OrderStatus::New);
+        assert_eq!(*ex_timestamp, 1_733_047_500_000_000_000);
+        assert!(*recv_timestamp > 0);
+    }
+
+    #[test]
+    fn maps_user_order_statuses() {
+        let build = |status: &str, fill: &str| {
+            format!(
+                r#"{{"type":"user_order","sid":22,"msg":{{
+                    "order_id":"o1","ticker":"T","status":"{status}",
+                    "side":"no","book_side":"ask",
+                    "yes_price_dollars":"0.4400",
+                    "fill_count_fp":"{fill}","initial_count_fp":"10.00",
+                    "last_updated_ts_ms":1733047500000
+                }}}}"#
+            )
+        };
+
+        let expect_status = |raw: &str, want: OrderStatus| {
+            let messages = parser().parse_message(raw).unwrap();
+            let StreamMessage::UserEvent(UserEvent::OrderUpdate { status, side, .. }) =
+                &messages[0]
+            else {
+                panic!("expected order update");
+            };
+            assert_eq!(*status, want);
+            // NO-side order → Sell on the YES-perspective book.
+            assert_eq!(*side, Side::Sell);
+        };
+
+        expect_status(&build("resting", "0.00"), OrderStatus::New);
+        expect_status(&build("resting", "4.00"), OrderStatus::PartiallyFilled);
+        expect_status(&build("executed", "10.00"), OrderStatus::Filled);
+        expect_status(&build("canceled", "0.00"), OrderStatus::Canceled);
+    }
+
+    /// Documented `fill` payload from the private user-fills channel.
+    #[test]
+    fn parses_user_fill() {
+        let raw = r#"{
+            "type": "fill",
+            "sid": 13,
+            "msg": {
+                "trade_id": "d91bc706-ee49-470d-82d8-11418bda6fed",
+                "order_id": "ee587a1c-8b87-4dcf-b721-9f6f790619fa",
+                "market_ticker": "HIGHNY-22DEC23-B53.5",
+                "is_taker": true,
+                "side": "yes",
+                "yes_price_dollars": "0.750",
+                "count_fp": "278.00",
+                "fee_cost": "0.1200",
+                "action": "buy",
+                "ts": 1671899397,
+                "ts_ms": 1671899397000,
+                "post_position_fp": "500.00",
+                "purchased_side": "yes",
+                "outcome_side": "yes",
+                "book_side": "bid",
+                "subaccount": 3
+            }
+        }"#;
+
+        let messages = parser().parse_message(raw).unwrap();
+        assert_eq!(messages.len(), 1);
+        let StreamMessage::UserEvent(UserEvent::Fill {
+            exchange,
+            taker_oid,
+            client_oid,
+            exchange_oid,
+            trade_id,
+            symbol,
+            side,
+            px,
+            qty,
+            fee,
+            ex_timestamp,
+            trade_status,
+            maker_orders,
+            ..
+        }) = &messages[0]
+        else {
+            panic!("expected UserEvent::Fill, got {:?}", messages[0]);
+        };
+
+        assert_eq!(exchange, "kalshi");
+        assert_eq!(*taker_oid, None);
+        assert_eq!(*client_oid, None);
+        assert_eq!(
+            exchange_oid.as_deref(),
+            Some("ee587a1c-8b87-4dcf-b721-9f6f790619fa")
+        );
+        assert_eq!(
+            trade_id.as_deref(),
+            Some("d91bc706-ee49-470d-82d8-11418bda6fed")
+        );
+        assert_eq!(symbol, "HIGHNY-22DEC23-B53.5");
+        assert_eq!(*side, Side::Buy);
+        assert!((px - 0.75).abs() < 1e-9);
+        assert!((qty - 278.0).abs() < 1e-9);
+        assert!((fee - 0.12).abs() < 1e-9);
+        assert_eq!(*ex_timestamp, 1_671_899_397_000_000_000);
+        assert_eq!(*trade_status, None);
+
+        let ext = maker_orders.as_ref().expect("extension blob");
+        assert_eq!(ext["side"], "yes");
+        assert_eq!(ext["action"], "buy");
+        assert_eq!(ext["is_taker"], true);
+        assert_eq!(ext["post_position_fp"], "500.00");
+        assert_eq!(ext["subaccount"], 3);
+    }
+
+    /// Selling NO contracts is buying YES exposure — the normalised side must
+    /// come from the (side, action) pair, not from `side` alone.
+    #[test]
+    fn user_fill_sell_no_normalises_to_buy() {
+        let raw = r#"{
+            "type": "fill",
+            "sid": 13,
+            "msg": {
+                "trade_id": "t2",
+                "order_id": "o2",
+                "market_ticker": "KXBTC15M-26JUL221200-00",
+                "is_taker": false,
+                "side": "no",
+                "action": "sell",
+                "yes_price_dollars": "0.400",
+                "count_fp": "5.00",
+                "ts_ms": 1671899397000
+            }
+        }"#;
+
+        let messages = parser().parse_message(raw).unwrap();
+        let StreamMessage::UserEvent(UserEvent::Fill { side, px, .. }) = &messages[0] else {
+            panic!("expected fill");
+        };
+        assert_eq!(*side, Side::Buy);
+        assert!((px - 0.40).abs() < 1e-9);
     }
 }
 

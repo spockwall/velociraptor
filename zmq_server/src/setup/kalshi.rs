@@ -11,11 +11,14 @@ use libs::credentials::KalshiCredentials;
 use libs::endpoints::kalshi::kalshi;
 use libs::protocol::{ExchangeName, OrderbookSnapshot};
 use libs::redis_client::{RedisHandle, keys::RedisKey};
-use orderbook::connection::{ClientConfig, SystemControl};
+use orderbook::connection::{ClientConfig, ClientTrait, SystemControl};
 use orderbook::exchanges::kalshi::{
-    KalshiSubMsgBuilder, WindowTask as KalshiWindowTask, run_rolling_scheduler as kalshi_rolling,
+    KalshiClient, KalshiSubMsgBuilder, WindowTask as KalshiWindowTask,
+    run_rolling_scheduler as kalshi_rolling,
 };
+use orderbook::types::orderbook::StreamMessage;
 use orderbook::{StreamEngine, StreamEngineBus, StreamSystem, StreamSystemConfig};
+use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
 /// Spawn one rolling-window scheduler per enabled Kalshi series.
@@ -231,4 +234,113 @@ async fn spawn_kalshi_window(
     });
 
     Some(KalshiWindowTask::new(ticker, control, handle))
+}
+
+// ── Kalshi user channels ──────────────────────────────────────────────────────
+
+/// Spawn a single persistent connection subscribed to Kalshi's private
+/// `user_orders` + `fill` channels. Without a `market_tickers` filter the
+/// subscription is account-wide — the server pushes order-lifecycle and fill
+/// events for every market this account trades on.
+///
+/// Each `StreamMessage::UserEvent` is forwarded onto `engine_tx` so the main
+/// `StreamEngine` re-broadcasts it as `StreamEvent::User`, which the
+/// `ZmqServer` user PUB publishes on `user.kalshi.{kind}` topics and the
+/// `attach_redis` hook mirrors into `events:fills` / `events:orders`.
+///
+/// `engine_tx` should be `system.message_sender()` from the main `StreamSystem`.
+/// Returns the spawned task handle, or `None` if credentials are missing.
+pub fn spawn_kalshi_user_channel(
+    creds: KalshiCredentials,
+    engine_tx: mpsc::UnboundedSender<StreamMessage>,
+) -> Option<tokio::task::JoinHandle<()>> {
+    if creds.api_key.is_empty() || creds.secret.is_empty() {
+        warn!("Kalshi user channel: api_key/secret missing — skipping");
+        return None;
+    }
+
+    info!("Kalshi user channel: supervisor starting (account-wide, no market filter)");
+
+    // Outer supervisor — reconnects forever with exponential backoff. Same
+    // rationale as the Polymarket user channel: the inner client's reconnect
+    // loop is capped, but the user channel should live for the whole process
+    // lifetime.
+    const INITIAL_BACKOFF_SECS: u64 = 1;
+    const MAX_BACKOFF_SECS: u64 = 60;
+    const HEALTHY_RESET_SECS: u64 = 120;
+
+    Some(tokio::spawn(async move {
+        let mut backoff = INITIAL_BACKOFF_SECS;
+        loop {
+            let attempt_start = std::time::Instant::now();
+            match run_user_channel_once(&creds, engine_tx.clone()).await {
+                Ok(()) => info!("Kalshi user channel: inner client returned cleanly"),
+                Err(e) => error!("Kalshi user channel: inner client exited: {e:?}"),
+            }
+            if attempt_start.elapsed().as_secs() > HEALTHY_RESET_SECS {
+                backoff = INITIAL_BACKOFF_SECS;
+            } else {
+                backoff = (backoff * 2).min(MAX_BACKOFF_SECS);
+            }
+            warn!("Kalshi user channel: reconnecting in {}s", backoff);
+            tokio::time::sleep(std::time::Duration::from_secs(backoff)).await;
+        }
+    }))
+}
+
+/// One full attempt at running the user channel until the inner
+/// `KalshiClient` gives up. The forwarder task is aborted before returning,
+/// so the next attempt starts with a fresh mpsc pair.
+async fn run_user_channel_once(
+    creds: &KalshiCredentials,
+    engine_tx: mpsc::UnboundedSender<StreamMessage>,
+) -> anyhow::Result<()> {
+    // No `.with_ticker(...)` — omitting `market_tickers` subscribes the
+    // whole account (an empty array would subscribe to nothing).
+    let sub_json = KalshiSubMsgBuilder::new()
+        .with_user_orders_channel()
+        .with_user_fills_channel()
+        .build();
+
+    let cfg = ClientConfig::new(ExchangeName::Kalshi)
+        .set_ws_url(kalshi::ws::PUBLIC_STREAM)
+        .set_subscription_message(sub_json)
+        .set_api_credentials(creds.api_key.clone(), creds.secret.clone(), None);
+
+    let (tx, mut rx) = mpsc::unbounded_channel::<StreamMessage>();
+    let control = SystemControl::new();
+
+    let mut conn = KalshiClient::new(cfg, tx, control.clone(), true);
+    let conn_ctrl = control.clone();
+    let conn_task = tokio::spawn(async move {
+        let res = conn.run().await;
+        conn_ctrl.shutdown();
+        res
+    });
+
+    let forwarder_engine_tx = engine_tx.clone();
+    let forwarder = tokio::spawn(async move {
+        while let Some(msg) = rx.recv().await {
+            match &msg {
+                StreamMessage::UserEvent(_) => {
+                    if let Err(e) = forwarder_engine_tx.send(msg) {
+                        warn!("Kalshi user channel: engine tx closed, stopping forwarder: {e}");
+                        break;
+                    }
+                }
+                StreamMessage::Base(_) => {}
+                _ => {} // user channels shouldn't emit orderbook frames; drop defensively
+            }
+        }
+        debug!("Kalshi user-channel forwarder exiting");
+    });
+
+    info!("Kalshi user channel: subscribed (account-wide, no market filter)");
+
+    let result: anyhow::Result<()> = match conn_task.await {
+        Ok(inner) => inner.map_err(|e| anyhow::anyhow!("{e:?}")),
+        Err(join_err) => Err(anyhow::anyhow!("user-channel task panicked: {join_err}")),
+    };
+    forwarder.abort();
+    result
 }

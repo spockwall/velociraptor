@@ -41,6 +41,20 @@ impl KalshiSubMsgBuilder {
         self
     }
 
+    /// Add Kalshi's private order-lifecycle channel (`user_orders`).
+    /// Without tickers the subscription is account-wide.
+    pub fn with_user_orders_channel(mut self) -> Self {
+        self.channels.push("user_orders".to_string());
+        self
+    }
+
+    /// Add Kalshi's private fills channel (`fill`).
+    /// Without tickers the subscription is account-wide.
+    pub fn with_user_fills_channel(mut self) -> Self {
+        self.channels.push("fill".to_string());
+        self
+    }
+
     /// Add a single market ticker (e.g. `"FED-23DEC-T3.00"`).
     pub fn with_ticker(mut self, ticker: &str) -> Self {
         self.tickers.push(ticker.to_string());
@@ -56,13 +70,17 @@ impl KalshiSubMsgBuilder {
     }
 
     pub fn build(self) -> String {
+        // `market_tickers` is omitted when no ticker was added: for the
+        // private user channels an absent filter means "the whole account",
+        // whereas an empty array would subscribe to nothing.
+        let mut params = serde_json::json!({ "channels": self.channels });
+        if !self.tickers.is_empty() {
+            params["market_tickers"] = serde_json::json!(self.tickers);
+        }
         serde_json::json!({
             "id": self.cmd_id,
             "cmd": "subscribe",
-            "params": {
-                "channels": self.channels,
-                "market_tickers": self.tickers,
-            }
+            "params": params,
         })
         .to_string()
     }
@@ -148,6 +166,21 @@ mod tests {
             value["params"]["market_tickers"][0],
             "KXBTC15M-26JUL221200-00"
         );
+    }
+
+    #[test]
+    fn user_channels_omit_market_tickers_when_account_wide() {
+        let msg = KalshiSubMsgBuilder::new()
+            .with_user_orders_channel()
+            .with_user_fills_channel()
+            .build();
+        let value: serde_json::Value = serde_json::from_str(&msg).unwrap();
+
+        assert_eq!(value["cmd"], "subscribe");
+        assert_eq!(value["params"]["channels"][0], "user_orders");
+        assert_eq!(value["params"]["channels"][1], "fill");
+        // Omitting the filter subscribes account-wide; an empty array would not.
+        assert!(value["params"].get("market_tickers").is_none());
     }
 
     #[test]
