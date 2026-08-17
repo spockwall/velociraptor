@@ -3,11 +3,12 @@ use crate::exchanges::polymarket::types::{
     PolyLastTradePriceEvent, PolyOrderEvent, PolyTradeEvent, PolymarketBookEvent,
     PolymarketPriceChangeEvent,
 };
-use crate::types::orderbook::{GenericOrder, OrderbookAction, OrderbookUpdate, StreamMessage};
+use crate::types::stream::StreamMessage;
 use anyhow::Result;
 use libs::protocol::{ExchangeName, LastTradePrice, OrderStatus, Side, UserEvent};
 use libs::time::now_ns;
 use libs::time::parse_ms_to_ns;
+use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
 use tracing::{error, info, warn};
 
 /// Which Polymarket WS channel this parser instance is bound to.

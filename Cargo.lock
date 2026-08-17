@@ -3295,7 +3295,7 @@ dependencies = [
  "hmac",
  "lazy_static",
  "libs",
- "ordered-float",
+ "orderbook-core",
  "rand 0.10.1",
  "recorder",
  "redis",
@@ -3316,6 +3316,16 @@ dependencies = [
  "url",
  "uuid",
  "zstd",
+]
+
+[[package]]
+name = "orderbook-core"
+version = "0.1.0"
+dependencies = [
+ "libs",
+ "ordered-float",
+ "serde",
+ "tracing",
 ]
 
 [[package]]

@@ -1,9 +1,10 @@
 use crate::connection::MsgParserTrait;
 use crate::exchanges::hyperliquid::types::{HlBookData, HlWsMessage};
-use crate::types::orderbook::{GenericOrder, OrderbookAction, OrderbookUpdate, StreamMessage};
+use crate::types::stream::StreamMessage;
 use anyhow::Result;
 use libs::protocol::ExchangeName;
 use libs::time::now_ns;
+use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
 use tracing::{error, info, warn};
 
 pub struct HyperliquidMessageParser {

@@ -3,7 +3,7 @@ use crate::exchanges::ExchangeName;
 use crate::exchanges::kalshi::auth::ws_upgrade_headers;
 use crate::exchanges::kalshi::types::KalshiCfBenchmarksMessage;
 use crate::exchanges::kalshi::{KalshiCfBenchmarksMessageParser, KalshiMessageParser};
-use crate::types::orderbook::StreamMessage;
+use crate::types::stream::StreamMessage;
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use tokio::sync::mpsc::UnboundedSender;

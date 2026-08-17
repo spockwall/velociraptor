@@ -12,7 +12,7 @@ use crate::exchanges::hyperliquid::HyperliquidClient;
 use crate::exchanges::kalshi::KalshiClient;
 use crate::exchanges::okx::OkxClient;
 use crate::exchanges::polymarket::PolymarketClient;
-use crate::types::orderbook::StreamMessage;
+use crate::types::stream::StreamMessage;
 use libs::protocol::ExchangeName;
 use std::time::Duration;
 use tokio::sync::mpsc::{self, UnboundedSender};

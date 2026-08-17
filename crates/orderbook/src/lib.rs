@@ -1,5 +1,11 @@
-use crate::connection::{BaseClientMessage, BasicClientMsgTrait};
-use libs::protocol::{ExchangeName, LastTradePrice, UserEvent};
+//! Core limit-orderbook data structure, isolated from the connection /
+//! exchange machinery in the `orderbook` crate so it can be consumed (and
+//! tested) on its own.
+
+pub mod orderbook;
+pub use orderbook::{Orderbook, PriceLevel};
+
+use libs::protocol::ExchangeName;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -55,34 +61,4 @@ pub struct OrderbookUpdate {
     /// Local receive time in Unix nanoseconds.
     pub recv_timestamp: i64,
     pub exchange: ExchangeName,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum StreamMessage {
-    OrderbookUpdate(OrderbookUpdate),
-    UserEvent(UserEvent),
-    LastTradePrice(LastTradePrice),
-    Base(BaseClientMessage),
-}
-
-impl BasicClientMsgTrait for StreamMessage {
-    fn connected() -> Self {
-        Self::Base(BaseClientMessage::Connected)
-    }
-
-    fn disconnected() -> Self {
-        Self::Base(BaseClientMessage::Disconnected)
-    }
-
-    fn ping() -> Self {
-        Self::Base(BaseClientMessage::Ping)
-    }
-
-    fn pong() -> Self {
-        Self::Base(BaseClientMessage::Pong)
-    }
-
-    fn error(error: String) -> Self {
-        Self::Base(BaseClientMessage::Error(error))
-    }
 }

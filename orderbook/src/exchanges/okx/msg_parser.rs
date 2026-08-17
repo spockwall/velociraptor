@@ -1,8 +1,9 @@
 use crate::connection::{BasicClientMsgTrait, MsgParserTrait};
-use crate::types::orderbook::{GenericOrder, OrderbookAction, OrderbookUpdate, StreamMessage};
+use crate::types::stream::StreamMessage;
 use anyhow::{Result, anyhow};
 use libs::protocol::ExchangeName;
 use libs::time::{now_ns, parse_ms_to_ns};
+use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tracing::{error, info, warn};

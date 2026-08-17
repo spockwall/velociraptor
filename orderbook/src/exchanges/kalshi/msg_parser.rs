@@ -4,10 +4,11 @@ use crate::exchanges::kalshi::types::{
     KalshiCfBenchmarksValueMsg, KalshiDeltaMsg, KalshiEnvelope, KalshiSnapshotMsg, KalshiTradeMsg,
     KalshiUserFillMsg, KalshiUserOrderMsg,
 };
-use crate::types::orderbook::{GenericOrder, OrderbookAction, OrderbookUpdate, StreamMessage};
+use crate::types::stream::StreamMessage;
 use anyhow::Result;
 use libs::protocol::{ExchangeName, LastTradePrice, OrderStatus, Side, TradeId, UserEvent};
 use libs::time::{now_ns, parse_rfc3339_to_ns};
+use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
 use tracing::{error, info, warn};
 
 pub struct KalshiMessageParser {
@@ -543,7 +544,8 @@ mod tests {
     use super::*;
     use crate::connection::MsgParserTrait;
     use crate::orderbook::Orderbook;
-    use crate::types::orderbook::{OrderbookAction, StreamMessage};
+    use crate::types::stream::StreamMessage;
+    use orderbook_core::{OrderbookAction, OrderbookUpdate};
 
     fn parser() -> KalshiMessageParser {
         KalshiMessageParser::new()

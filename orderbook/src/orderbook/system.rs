@@ -64,7 +64,7 @@ impl StreamSystemConfig {
 pub struct StreamSystem {
     config: StreamSystemConfig,
     engine_bus: StreamEngineBus,
-    message_tx: mpsc::UnboundedSender<crate::types::orderbook::StreamMessage>,
+    message_tx: mpsc::UnboundedSender<crate::types::stream::StreamMessage>,
     orderbooks: Arc<dashmap::DashMap<String, Arc<Orderbook>>>,
     engine_handle: StreamEngineHandle,
     exchange_handles: Vec<tokio::task::JoinHandle<()>>,
@@ -107,9 +107,7 @@ impl StreamSystem {
     /// Sender that pushes `StreamMessage`s into the running engine.
     /// Per-window tasks (e.g. Polymarket user-channel scheduler) use this to
     /// forward private events onto the main bus so transport layers see them.
-    pub fn message_sender(
-        &self,
-    ) -> mpsc::UnboundedSender<crate::types::orderbook::StreamMessage> {
+    pub fn message_sender(&self) -> mpsc::UnboundedSender<crate::types::stream::StreamMessage> {
         self.message_tx.clone()
     }
 

@@ -1,7 +1,7 @@
 use crate::connection::{ClientConfig, ClientTrait, SystemControl, client::ClientBase};
 use crate::exchanges::ExchangeName;
 use crate::exchanges::polymarket::{PolymarketChannel, PolymarketMessageParser};
-use crate::types::orderbook::StreamMessage;
+use crate::types::stream::StreamMessage;
 use anyhow::Result;
 use async_trait::async_trait;
 use tokio::sync::mpsc::UnboundedSender;

@@ -15,12 +15,12 @@ use libs::protocol::{ExchangeName, OrderbookSnapshot};
 use libs::redis_client::{keys::RedisKey, RedisHandle};
 use orderbook::connection::{ClientConfig, ClientTrait, SystemControl};
 use orderbook::exchanges::polymarket::{
-    PolymarketLabeledAsset, resolve_assets_with_labels,
-    run_rolling_scheduler as polymarket_rolling, PolymarketSubMsgBuilder,
-    PolymarketUserSubMsgBuilder, WindowTask as PolymarketWindowTask,
+    resolve_assets_with_labels, run_rolling_scheduler as polymarket_rolling,
+    PolymarketLabeledAsset, PolymarketSubMsgBuilder, PolymarketUserSubMsgBuilder,
+    WindowTask as PolymarketWindowTask,
 };
 use orderbook::types::endpoints::polymarket as poly_endpoints;
-use orderbook::types::orderbook::StreamMessage;
+use orderbook::types::stream::StreamMessage;
 use orderbook::{
     PolymarketClient, StreamEngine, StreamEngineBus, StreamSystem, StreamSystemConfig,
 };

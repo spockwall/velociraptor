@@ -1,6 +1,6 @@
 use crate::connection::{ClientConfig, ClientTrait, SystemControl, client::ClientBase};
 use crate::exchanges::binance::BinanceMessageParser;
-use crate::types::orderbook::StreamMessage;
+use crate::types::stream::StreamMessage;
 use anyhow::Result;
 use async_trait::async_trait;
 use tokio::sync::mpsc::UnboundedSender;

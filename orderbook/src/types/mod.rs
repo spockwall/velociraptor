@@ -1,6 +1,5 @@
 pub mod endpoints;
 pub mod errors;
-pub mod orderbook;
 pub mod stream;
 
 pub use libs::protocol::OrderbookSnapshot;

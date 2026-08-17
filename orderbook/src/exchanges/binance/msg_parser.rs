@@ -2,10 +2,11 @@ use crate::connection::MsgParserTrait;
 use crate::exchanges::binance::types::{
     BinanceDepthData, BinanceSubscribeResponse, BinanceTradeEvent,
 };
-use crate::types::orderbook::{GenericOrder, OrderbookAction, OrderbookUpdate, StreamMessage};
+use crate::types::stream::StreamMessage;
 use anyhow::Result;
 use libs::protocol::{ExchangeName, LastTradePrice};
 use libs::time::now_ns;
+use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
 use tracing::{error, info};
 
 pub struct BinanceMessageParser {

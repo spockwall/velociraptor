@@ -22,7 +22,7 @@ use orderbook::connection::{ClientConfig, ClientTrait, SystemControl};
 use orderbook::exchanges::polymarket::{
     PolymarketSubMsgBuilder, WindowTask, resolve_assets_with_labels, run_rolling_scheduler,
 };
-use orderbook::types::orderbook::StreamMessage;
+use orderbook::types::stream::StreamMessage;
 use tokio::sync::mpsc;
 
 const CONFIG_PATH: &str = "configs/dev/polymarket.yaml";

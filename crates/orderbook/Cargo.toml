@@ -1,0 +1,15 @@
+[package]
+name = "orderbook-core"
+version = { workspace = true }
+edition = { workspace = true }
+authors = { workspace = true }
+license = { workspace = true }
+description = "Standalone limit-orderbook: the Orderbook/PriceLevel structs and the core update types they consume"
+
+[dependencies]
+# Default features only (protocol + time) — keeps the core crate free of
+# redis/logging pulled in by the workspace-level `libs` dependency.
+libs = { workspace = true }
+ordered-float = { workspace = true }
+serde = { workspace = true }
+tracing = { workspace = true }

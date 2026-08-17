@@ -285,7 +285,7 @@ impl<P: MsgParserTrait<M>, M: BasicClientMsgTrait> ClientBase<P, M> {
 mod tests {
     use super::*;
     use crate::exchanges::kalshi::KalshiMessageParser;
-    use crate::types::orderbook::StreamMessage;
+    use crate::types::stream::StreamMessage;
     use rsa::RsaPrivateKey;
     use rsa::pkcs8::{EncodePrivateKey, LineEnding};
     use rsa::rand_core::OsRng;

@@ -1,6 +1,8 @@
-use crate::types::orderbook::OrderbookUpdate;
+use orderbook_core::OrderbookUpdate;
 use libs::protocol::{LastTradePrice, OrderbookSnapshot, UserEvent};
 use tokio::sync::broadcast;
+use crate::connection::{BaseClientMessage, BasicClientMsgTrait};
+use serde::{Deserialize, Serialize};
 
 /// A (price, quantity) pair.
 pub type PriceLevelTuple = (f64, f64);
@@ -36,4 +38,35 @@ pub enum StreamEvent {
 /// from the engine's concrete type.
 pub trait StreamEventSource: Send + Sync + 'static {
     fn subscribe(&self) -> broadcast::Receiver<StreamEvent>;
+}
+
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum StreamMessage {
+    OrderbookUpdate(OrderbookUpdate),
+    UserEvent(UserEvent),
+    LastTradePrice(LastTradePrice),
+    Base(BaseClientMessage),
+}
+
+impl BasicClientMsgTrait for StreamMessage {
+    fn connected() -> Self {
+        Self::Base(BaseClientMessage::Connected)
+    }
+
+    fn disconnected() -> Self {
+        Self::Base(BaseClientMessage::Disconnected)
+    }
+
+    fn ping() -> Self {
+        Self::Base(BaseClientMessage::Ping)
+    }
+
+    fn pong() -> Self {
+        Self::Base(BaseClientMessage::Pong)
+    }
+
+    fn error(error: String) -> Self {
+        Self::Base(BaseClientMessage::Error(error))
+    }
 }

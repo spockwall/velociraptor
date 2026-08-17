@@ -1,4 +1,4 @@
-use crate::types::orderbook::*;
+use crate::{GenericOrder, OrderSide, OrderbookAction, OrderbookUpdate};
 use libs::protocol::ExchangeName;
 use ordered_float::OrderedFloat;
 use std::collections::BTreeMap;

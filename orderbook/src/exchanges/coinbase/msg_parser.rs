@@ -1,9 +1,10 @@
 use crate::connection::{BasicClientMsgTrait, MsgParserTrait};
 use crate::exchanges::coinbase::types::{CoinbaseLevel2Update, CoinbaseMatch, CoinbaseSnapshot};
-use crate::types::orderbook::{GenericOrder, OrderbookAction, OrderbookUpdate, StreamMessage};
+use crate::types::stream::StreamMessage;
 use anyhow::Result;
 use libs::protocol::{ExchangeName, LastTradePrice};
 use libs::time::{now_ns, parse_rfc3339_to_ns};
+use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
 use tracing::{error, info, warn};
 
 pub struct CoinbaseMessageParser;
