@@ -18,11 +18,11 @@
 //! `spawn_fn` does that. The scheduler owns the timing and the
 //! lifecycle of `WindowTask` handles.
 
-use crate::connection::SystemControl;
 use crate::exchanges::kalshi::utils::{build_market_ticker, current_window_close};
 use chrono::{Duration, Utc};
 use std::future::Future;
 use std::time::Duration as StdDuration;
+use stream_engine::SystemControl;
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
 

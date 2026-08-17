@@ -26,12 +26,13 @@ use libs::configs::PolymarketFileConfig;
 use libs::credentials::PolymarketCredentials;
 use libs::endpoints::polymarket::polymarket;
 use libs::protocol::{ExchangeName, UserEvent};
-use orderbook::connection::{ClientConfig, ClientTrait, SystemControl};
+use orderbook::connection::{ClientConfig, ClientTrait};
 use orderbook::exchanges::polymarket::{
     WindowTask, build_client, fetch_condition_id, run_rolling_scheduler,
 };
 use orderbook::types::stream::StreamMessage;
 use orderbook::{PolymarketClient, PolymarketSubMsgBuilder};
+use stream_engine::SystemControl;
 use tokio::sync::mpsc;
 
 const CREDENTIALS_PATH: &str = "credentials/polymarket.yaml";

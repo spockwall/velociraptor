@@ -5,7 +5,7 @@ pub mod kalshi;
 pub mod okx;
 pub mod polymarket;
 
-use crate::connection::{ClientConfig, ClientTrait, SystemControl};
+use crate::connection::{ClientConfig, ClientTrait};
 use crate::exchanges::binance::BinanceClient;
 use crate::exchanges::coinbase::CoinbaseClient;
 use crate::exchanges::hyperliquid::HyperliquidClient;
@@ -15,6 +15,7 @@ use crate::exchanges::polymarket::PolymarketClient;
 use crate::types::stream::StreamMessage;
 use libs::protocol::ExchangeName;
 use std::time::Duration;
+use stream_engine::SystemControl;
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tracing::{error, info, warn};
 

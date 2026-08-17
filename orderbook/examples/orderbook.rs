@@ -2,7 +2,7 @@ use anyhow::Result;
 use clap::Parser;
 use libs::protocol::{ExchangeName, OrderbookSnapshot};
 use libs::terminal::OrderbookUi;
-use orderbook::connection::{ClientConfig, SystemControl};
+use orderbook::connection::ClientConfig;
 use orderbook::exchanges::binance::BinanceSubMsgBuilder;
 use orderbook::exchanges::hyperliquid::HyperliquidSubMsgBuilder;
 use orderbook::exchanges::okx::OkxSubMsgBuilder;
@@ -10,6 +10,7 @@ use orderbook::{StreamEngine, StreamSystem, StreamSystemConfig};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use stream_engine::SystemControl;
 
 #[derive(Parser, Debug)]
 #[clap(

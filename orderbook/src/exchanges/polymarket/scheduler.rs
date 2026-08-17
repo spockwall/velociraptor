@@ -20,11 +20,11 @@
 //! plain future and awaiting it after the sleep gives the same wall
 //! time as a separate task would, with less plumbing.
 
-use crate::connection::SystemControl;
 use crate::exchanges::polymarket::resolver::{PolymarketLabeledAsset, resolve_one_slug_async};
 use libs::time::now_secs;
 use std::future::Future;
 use std::time::Duration;
+use stream_engine::SystemControl;
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
 

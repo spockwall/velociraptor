@@ -1,8 +1,9 @@
-use crate::connection::{ClientConfig, ClientTrait, SystemControl, client::ClientBase};
+use crate::connection::{ClientConfig, ClientTrait, client::ClientBase};
 use crate::exchanges::binance::BinanceMessageParser;
 use crate::types::stream::StreamMessage;
 use anyhow::Result;
 use async_trait::async_trait;
+use stream_engine::SystemControl;
 use tokio::sync::mpsc::UnboundedSender;
 
 pub struct BinanceClient {

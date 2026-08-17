@@ -34,9 +34,9 @@
 use crate::topics::bba::BbaPayload;
 use libs::protocol::{LastTradePrice, OrderbookSnapshot};
 use libs::redis_client::{keys::RedisKey, RedisHandle};
-use orderbook::connection::SystemControl;
 use orderbook::{StreamEngine, StreamEngineBus, StreamEvent};
 use std::collections::HashMap;
+use stream_engine::SystemControl;
 
 /// One label to publish at the boundary.
 ///
@@ -139,11 +139,8 @@ pub(super) fn spawn_deferred_label_registration(
         for e in &entries {
             // hset_multi takes a slice of (&str, &str). Build owned refs
             // from each entry's field tuples.
-            let field_refs: Vec<(&str, &str)> = e
-                .fields
-                .iter()
-                .map(|(k, v)| (*k, v.as_str()))
-                .collect();
+            let field_refs: Vec<(&str, &str)> =
+                e.fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
             redis.hset_multi(&e.label_key, &field_refs).await;
             redis.sadd(label_index_key, &e.member_id).await;
         }
@@ -324,21 +321,17 @@ pub(super) fn register_polymarket_rolling_hooks(
 ) {
     let snap_ctx = ctx.clone();
     let snap_is_up = is_up_by_asset.clone();
-    engine
-        .hooks_mut()
-        .on::<OrderbookSnapshot, _>(move |s| {
-            if !snap_is_up.get(&s.symbol).copied().unwrap_or(false) {
-                return;
-            }
-            forward_snapshot(&snap_ctx, s);
-        });
+    engine.hooks_mut().on::<OrderbookSnapshot, _>(move |s| {
+        if !snap_is_up.get(&s.symbol).copied().unwrap_or(false) {
+            return;
+        }
+        forward_snapshot(&snap_ctx, s);
+    });
     let trade_ctx = ctx;
-    engine
-        .hooks_mut()
-        .on::<LastTradePrice, _>(move |t| {
-            if !is_up_by_asset.get(&t.symbol).copied().unwrap_or(false) {
-                return;
-            }
-            forward_trade(&trade_ctx, t);
-        });
+    engine.hooks_mut().on::<LastTradePrice, _>(move |t| {
+        if !is_up_by_asset.get(&t.symbol).copied().unwrap_or(false) {
+            return;
+        }
+        forward_trade(&trade_ctx, t);
+    });
 }

@@ -17,7 +17,7 @@
 //! # Usage
 //!
 //! ```bash
-//! cargo run --bin polymarket_recorder -- --config configs/dev/polymarket.yaml or configs/prod/polymarket.yaml 
+//! cargo run --bin polymarket_recorder -- --config configs/dev/polymarket.yaml or configs/prod/polymarket.yaml
 //! ```
 
 use anyhow::Result;
@@ -26,7 +26,7 @@ use clap::Parser;
 use libs::configs::{PolymarketFileConfig, PolymarketMarketConfig};
 use libs::logging::init_logging;
 use libs::protocol::{ExchangeName, LastTradePrice, OrderbookSnapshot};
-use orderbook::connection::{ClientConfig, SystemControl};
+use orderbook::connection::ClientConfig;
 use orderbook::exchanges::polymarket::{
     PolymarketSubMsgBuilder, WindowTask, resolve_assets_with_labels, run_rolling_scheduler,
 };
@@ -38,6 +38,7 @@ use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use stream_engine::SystemControl;
 use tracing::{error, info, warn};
 
 const DEFAULT_CONFIG: &str = "configs/dev/polymarket.yaml";

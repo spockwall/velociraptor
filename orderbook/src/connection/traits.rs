@@ -13,13 +13,9 @@ pub trait ClientTrait: Send + Sync {
     async fn run(&mut self) -> Result<()>;
 }
 
-pub trait BasicClientMsgTrait {
-    fn connected() -> Self;
-    fn disconnected() -> Self;
-    fn ping() -> Self;
-    fn pong() -> Self;
-    fn error(error: String) -> Self;
-}
+/// Lives in the standalone `stream-engine` crate; re-exported so
+/// `crate::connection::{traits::,}BasicClientMsgTrait` paths keep working.
+pub use stream_engine::BasicClientMsgTrait;
 
 /// Trait for exchange-specific message parsers
 pub trait MsgParserTrait<M: BasicClientMsgTrait>: Send + Sync {

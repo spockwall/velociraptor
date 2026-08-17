@@ -3,13 +3,14 @@
 //! The engine is handed in already-configured (hooks registered) so the
 //! system doesn't re-expose `on_*`.
 
-use crate::connection::{ClientConfig, SystemControl};
+use crate::connection::ClientConfig;
 use crate::exchanges::spawn_connection;
 use crate::orderbook::{Orderbook, StreamEngine, StreamEngineBus, StreamEngineHandle};
 use crate::types::errors::{ApiError, ApiResult};
 use futures_util::StreamExt;
 use std::sync::Arc;
 use std::time::Duration;
+use stream_engine::SystemControl;
 use tokio::sync::mpsc;
 use tracing::{error, info};
 

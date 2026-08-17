@@ -18,8 +18,8 @@ use clap::Parser;
 use libs;
 use libs::configs::Config;
 use libs::logging::init_logging;
-use orderbook::connection::SystemControl;
 use orderbook::StreamEngine;
+use stream_engine::SystemControl;
 use tracing::error;
 use zmq_server::setup::{
     add_binance, add_binance_spot, add_coinbase, add_hyperliquid, add_okx, attach_recorder,
@@ -86,14 +86,14 @@ async fn run(cfg: Config, args: &Args) -> Result<()> {
         cfg.binance.enabled && add_binance(&mut system_cfg, &cfg.binance.symbols),
         cfg.binance_spot.enabled && add_binance_spot(&mut system_cfg, &cfg.binance_spot.symbols),
         cfg.coinbase.enabled && add_coinbase(&mut system_cfg, &cfg.coinbase.symbols),
-        cfg.okx.enabled     && add_okx(&mut system_cfg, &cfg.okx.symbols),
+        cfg.okx.enabled && add_okx(&mut system_cfg, &cfg.okx.symbols),
         cfg.hyperliquid.enabled && add_hyperliquid(&mut system_cfg, &cfg.hyperliquid.coins),
     ]
     .iter()
     .any(|&v| v);
 
     let has_polymarket = cfg.polymarket.markets.iter().any(|m| m.enabled);
-    let has_kalshi     = cfg.kalshi.market.iter().any(|m| m.enable);
+    let has_kalshi = cfg.kalshi.market.iter().any(|m| m.enable);
 
     if !has_static && !has_polymarket && !has_kalshi {
         anyhow::bail!("No exchanges enabled in config");
@@ -105,9 +105,16 @@ async fn run(cfg: Config, args: &Args) -> Result<()> {
 
     let mut redis_handle: Option<libs::redis_client::RedisHandle> = None;
     if cfg.redis.enabled {
-        match libs::redis_client::RedisHandle::connect(&cfg.redis.url, cfg.redis.event_list_cap).await {
+        match libs::redis_client::RedisHandle::connect(&cfg.redis.url, cfg.redis.event_list_cap)
+            .await
+        {
             Ok(handle) => {
-                attach_redis(&mut engine, handle.clone(), cfg.redis.snapshot_cap, cfg.redis.trade_cap);
+                attach_redis(
+                    &mut engine,
+                    handle.clone(),
+                    cfg.redis.snapshot_cap,
+                    cfg.redis.trade_cap,
+                );
                 redis_handle = Some(handle);
             }
             Err(e) => error!("Redis connection failed: {e} — continuing without Redis"),
@@ -121,7 +128,11 @@ async fn run(cfg: Config, args: &Args) -> Result<()> {
 
     // ── ZMQ server ────────────────────────────────────────────────────────────
 
-    attach_zmq(&mut system, &cfg.server.pub_endpoint, &cfg.server.router_endpoint);
+    attach_zmq(
+        &mut system,
+        &cfg.server.pub_endpoint,
+        &cfg.server.router_endpoint,
+    );
 
     // ── Archive recorder ─────────────────────────────────────────────────────
     // Writes orderbook snapshots, trades, and user events to daily mpack[.zst]
@@ -135,7 +146,7 @@ async fn run(cfg: Config, args: &Args) -> Result<()> {
 
     // ── Rolling-window schedulers (Polymarket + Kalshi) ───────────────────────
 
-    let _pm  = spawn_polymarket_schedulers(
+    let _pm = spawn_polymarket_schedulers(
         &cfg.polymarket.markets,
         cfg.storage.depth,
         redis_handle.clone(),
@@ -147,10 +158,8 @@ async fn run(cfg: Config, args: &Args) -> Result<()> {
     // Polymarket user channel — single persistent WS, account-scoped (no
     // condition-id filter), forwards UserEvents onto the main engine bus so
     // the ZmqServer user PUB publishes them as `user.polymarket.{kind}`.
-    let _pm_user = libs::credentials::PolymarketCredentials::try_load(
-        &args.polymarket_credentials,
-    )
-    .and_then(|c| spawn_polymarket_user_channel(c, system.message_sender()));
+    let _pm_user = libs::credentials::PolymarketCredentials::try_load(&args.polymarket_credentials)
+        .and_then(|c| spawn_polymarket_user_channel(c, system.message_sender()));
     if _pm_user.is_none() {
         tracing::info!(
             path = %args.polymarket_credentials,

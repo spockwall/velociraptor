@@ -8,7 +8,10 @@ license = {workspace = true}
 [dependencies]
 libs = { workspace = true }
 orderbook = { workspace = true }
+stream-engine = { workspace = true }
 recorder = { workspace = true }
+
+
 tokio = { workspace = true }
 futures-util = { workspace = true }
 serde = { workspace = true }

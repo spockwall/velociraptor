@@ -41,6 +41,7 @@ hmac = { workspace = true }
 lazy_static = "1.4"
 chrono-tz = "0.10"
 orderbook-core = { workspace = true }
+stream-engine = { workspace = true }
 rand = "0.10.0"
 serde = { workspace = true }
 serde_json = { workspace = true }

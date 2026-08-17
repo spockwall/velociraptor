@@ -1,9 +1,10 @@
-use crate::connection::{ClientConfig, ClientTrait, SystemControl, client::ClientBase};
+use crate::connection::{ClientConfig, ClientTrait, client::ClientBase};
 use crate::exchanges::okx::OkxMessageParser;
 use crate::types::stream::StreamMessage;
 use anyhow::Result;
 use async_trait::async_trait;
 use libs::protocol::ExchangeName;
+use stream_engine::SystemControl;
 use tokio::sync::mpsc::UnboundedSender;
 
 pub struct OkxClient {

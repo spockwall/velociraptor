@@ -14,7 +14,7 @@ use libs::credentials::PolymarketCredentials;
 use libs::endpoints::polymarket as poly_endpoints;
 use libs::protocol::{ExchangeName, OrderbookSnapshot};
 use libs::redis_client::{keys::RedisKey, RedisHandle};
-use orderbook::connection::{ClientConfig, ClientTrait, SystemControl};
+use orderbook::connection::{ClientConfig, ClientTrait};
 use orderbook::exchanges::polymarket::{
     resolve_assets_with_labels, run_rolling_scheduler as polymarket_rolling,
     PolymarketLabeledAsset, PolymarketSubMsgBuilder, PolymarketUserSubMsgBuilder,
@@ -24,6 +24,7 @@ use orderbook::types::stream::StreamMessage;
 use orderbook::{
     PolymarketClient, StreamEngine, StreamEngineBus, StreamSystem, StreamSystemConfig,
 };
+use stream_engine::SystemControl;
 use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 

@@ -1,4 +1,4 @@
-use crate::connection::{BaseClientMessage, MsgParserTrait};
+use crate::connection::MsgParserTrait;
 use crate::exchanges::kalshi::types::{
     KalshiCfBenchmarksMessage, KalshiCfBenchmarksSourceValue, KalshiCfBenchmarksValue,
     KalshiCfBenchmarksValueMsg, KalshiDeltaMsg, KalshiEnvelope, KalshiSnapshotMsg, KalshiTradeMsg,
@@ -9,6 +9,7 @@ use anyhow::Result;
 use libs::protocol::{ExchangeName, LastTradePrice, OrderStatus, Side, TradeId, UserEvent};
 use libs::time::{now_ns, parse_rfc3339_to_ns};
 use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
+use stream_engine::BaseClientMessage;
 use tracing::{error, info, warn};
 
 pub struct KalshiMessageParser {

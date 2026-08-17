@@ -1,5 +1,6 @@
-use crate::connection::{BaseClientMessage, BasicClientMsgTrait};
+use crate::connection::BasicClientMsgTrait;
 use serde::{Deserialize, Serialize};
+use stream_engine::BaseClientMessage;
 
 /// A single `[price_dollars, contract_count_fp]` level from Kalshi's orderbook.
 /// Both are decimal strings (e.g. `["0.0800", "300.00"]`).

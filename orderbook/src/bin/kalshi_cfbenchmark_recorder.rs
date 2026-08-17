@@ -26,7 +26,7 @@ use libs::credentials::KalshiCredentials;
 use libs::endpoints::kalshi::kalshi;
 use libs::logging::init_logging;
 use libs::protocol::ExchangeName;
-use orderbook::connection::{BaseClientMessage, ClientConfig, ClientTrait, SystemControl};
+use orderbook::connection::{ClientConfig, ClientTrait};
 use orderbook::exchanges::kalshi::{
     KalshiCfBenchmarksClient, KalshiCfBenchmarksMessage, KalshiCfBenchmarksSubMsgBuilder,
     KalshiCfBenchmarksValue,
@@ -37,6 +37,7 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use stream_engine::{BaseClientMessage, SystemControl};
 use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 

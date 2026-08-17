@@ -32,7 +32,7 @@ use libs::credentials::KalshiCredentials;
 use libs::endpoints::kalshi::kalshi;
 use libs::logging::init_logging;
 use libs::protocol::{ExchangeName, LastTradePrice, OrderbookSnapshot};
-use orderbook::connection::{ClientConfig, SystemControl};
+use orderbook::connection::ClientConfig;
 use orderbook::exchanges::kalshi::{KalshiSubMsgBuilder, WindowTask, run_rolling_scheduler};
 use orderbook::{StreamEngine, StreamSystem, StreamSystemConfig};
 use recorder::format::{SnapshotRecord, TradeRecord};
@@ -41,6 +41,7 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use stream_engine::SystemControl;
 use tracing::{error, info};
 
 const DEFAULT_CONFIG: &str = "configs/dev/kalshi.yaml";

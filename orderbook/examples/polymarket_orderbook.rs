@@ -21,7 +21,7 @@ use anyhow::Result;
 use libs::configs::{PolymarketFileConfig, PolymarketMarketConfig};
 use libs::protocol::{ExchangeName, OrderbookSnapshot};
 use libs::terminal::PolymarketUi;
-use orderbook::connection::{ClientConfig, SystemControl};
+use orderbook::connection::ClientConfig;
 use orderbook::exchanges::polymarket::{
     PolymarketSubMsgBuilder, WindowTask, resolve_assets_with_labels, run_rolling_scheduler,
 };
@@ -29,6 +29,7 @@ use orderbook::{StreamEngine, StreamSystem, StreamSystemConfig};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use stream_engine::SystemControl;
 
 const CONFIG_PATH: &str = "configs/dev/polymarket.yaml";
 

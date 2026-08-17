@@ -1,4 +1,4 @@
-use crate::connection::{ClientConfig, ClientTrait, SystemControl, client::ClientBase};
+use crate::connection::{ClientConfig, ClientTrait, client::ClientBase};
 use crate::exchanges::ExchangeName;
 use crate::exchanges::kalshi::auth::ws_upgrade_headers;
 use crate::exchanges::kalshi::types::KalshiCfBenchmarksMessage;
@@ -6,6 +6,7 @@ use crate::exchanges::kalshi::{KalshiCfBenchmarksMessageParser, KalshiMessagePar
 use crate::types::stream::StreamMessage;
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
+use stream_engine::SystemControl;
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::warn;
 

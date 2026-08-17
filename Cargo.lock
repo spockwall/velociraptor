@@ -3305,6 +3305,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.0",
+ "stream-engine",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
@@ -4953,6 +4954,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
+name = "stream-engine"
+version = "0.1.0"
+dependencies = [
+ "dashmap",
+ "libs",
+ "orderbook-core",
+ "serde",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6478,6 +6491,7 @@ dependencies = [
  "rmp-serde",
  "serde",
  "serde_json",
+ "stream-engine",
  "tmq",
  "tokio",
  "tracing",

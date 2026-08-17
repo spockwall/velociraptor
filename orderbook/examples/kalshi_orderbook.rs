@@ -32,7 +32,7 @@ use libs::credentials::KalshiCredentials;
 use libs::endpoints::kalshi::kalshi;
 use libs::protocol::{ExchangeName, OrderbookSnapshot};
 use libs::terminal::PolymarketUi;
-use orderbook::connection::{ClientConfig, SystemControl};
+use orderbook::connection::ClientConfig;
 use orderbook::exchanges::kalshi::{
     KalshiSubMsgBuilder, WindowTask, build_event_ticker, current_window_close,
     run_rolling_scheduler,
@@ -41,6 +41,7 @@ use orderbook::{StreamEngine, StreamSystem, StreamSystemConfig};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use stream_engine::SystemControl;
 
 const CONFIG_PATH: &str = "configs/dev/kalshi.yaml";
 const CREDENTIALS_PATH: &str = "credentials/dev/kalshi.yaml";

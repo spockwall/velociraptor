@@ -1,16 +1,12 @@
-use crate::connection::SystemControl;
-use crate::orderbook::Orderbook;
-use crate::orderbook::hooks::HookRegistry;
-use crate::orderbook::utils::log_orderbook_bba;
-use crate::types::snapshot_from;
-use crate::types::stream::StreamMessage;
-use crate::types::stream::{StreamEvent, StreamEventSource};
+use crate::control::SystemControl;
+use crate::hooks::HookRegistry;
+use crate::utils::{log_orderbook_bba, snapshot_from};
+use crate::{StreamEvent, StreamEventSource, StreamMessage};
 use libs::protocol::OrderbookSnapshot;
+use orderbook_core::Orderbook;
 use std::sync::Arc;
 use tokio::sync::{broadcast, mpsc};
 use tracing::{debug, info, warn};
-
-/// Default depth used when materializing `OrderbookSnapshot`s from the engine.
 
 /// Self-contained event-processing engine.
 ///

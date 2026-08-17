@@ -1,11 +1,12 @@
 [workspace]
-members = ["libs","orderbook","recorder","executor","backend","zmq_server","crates/orderbook"]
+members = ["libs","orderbook","recorder","executor","backend","zmq_server","crates/orderbook","crates/stream-engine"]
 resolver = "2"
 
 [workspace.dependencies]
 libs = { path = "libs", features = ["redis", "logging"] }
 orderbook = { path = "orderbook" }
 orderbook-core = { path = "crates/orderbook" }
+stream-engine = { path = "crates/stream-engine" }
 recorder = { path = "recorder" }
 
 anyhow = "1.0"

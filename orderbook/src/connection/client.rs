@@ -1,10 +1,11 @@
-use super::{PAUSE_DELAY, SystemControl};
+use super::PAUSE_DELAY;
 use crate::connection::{AuthHeader, BasicClientMsgTrait, ClientConfig, MsgParserTrait};
 use crate::exchanges::kalshi::auth::ws_upgrade_headers;
 use crate::heartbeat::{HealthStatus, HearthbeatConfig, HearthbeatManager, HearthbeatProtocol};
 use anyhow::{Result, anyhow};
 use futures_util::{SinkExt, StreamExt};
 use libs::protocol::ExchangeName;
+use stream_engine::SystemControl;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::{Duration, interval, sleep};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;

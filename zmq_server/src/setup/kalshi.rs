@@ -6,18 +6,19 @@
 //!
 //! See [`super::rolling`] for the lifecycle-shape docstring shared with Polymarket.
 
-use orderbook::types::stream::StreamMessage;
 use libs::configs::KalshiMarketConfig;
 use libs::credentials::KalshiCredentials;
 use libs::endpoints::kalshi::kalshi;
 use libs::protocol::{ExchangeName, OrderbookSnapshot};
 use libs::redis_client::{keys::RedisKey, RedisHandle};
-use orderbook::connection::{ClientConfig, ClientTrait, SystemControl};
+use orderbook::connection::{ClientConfig, ClientTrait};
 use orderbook::exchanges::kalshi::{
     run_rolling_scheduler as kalshi_rolling, KalshiClient, KalshiSubMsgBuilder,
     WindowTask as KalshiWindowTask,
 };
+use orderbook::types::stream::StreamMessage;
 use orderbook::{StreamEngine, StreamEngineBus, StreamSystem, StreamSystemConfig};
+use stream_engine::SystemControl;
 use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
