@@ -21,12 +21,13 @@
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 use clap::Parser;
+use connection::{ClientConfig, ClientExecutable};
 use libs::configs::KalshiFileConfig;
 use libs::credentials::KalshiCredentials;
 use libs::endpoints::kalshi::kalshi;
 use libs::logging::init_logging;
 use libs::protocol::ExchangeName;
-use orderbook::connection::{ClientConfig, ClientTrait};
+use msg::{BaseClientMessage, SystemControl};
 use orderbook::exchanges::kalshi::{
     KalshiCfBenchmarksClient, KalshiCfBenchmarksMessage, KalshiCfBenchmarksSubMsgBuilder,
     KalshiCfBenchmarksValue,
@@ -37,7 +38,6 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use stream_engine::{BaseClientMessage, SystemControl};
 use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
@@ -283,7 +283,7 @@ async fn main() -> Result<()> {
     let client_config = ClientConfig::new(ExchangeName::Kalshi)
         .set_ws_url(kalshi::ws::PUBLIC_STREAM)
         .set_subscription_message(subscription)
-        .set_api_credentials(creds.api_key, creds.secret, None);
+        .set_credentials(creds.api_key, creds.secret, None);
 
     let (message_tx, mut message_rx) = mpsc::unbounded_channel();
     let control = SystemControl::new();

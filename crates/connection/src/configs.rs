@@ -29,15 +29,7 @@ impl ClientConfig {
             ExchangeName::BinanceSpot => (binance::ws::SPOT_PUBLIC_STREAM, 15u64),
             ExchangeName::Coinbase => (coinbase::ws::PUBLIC_STREAM, 15u64),
             ExchangeName::Polymarket => (polymarket::ws::PUBLIC_STREAM, 15u64),
-            // Ping must be MORE frequent than the 30s pong_timeout in
-            // `ClientConfig` (client.rs), or `last_pong` ages past 30s between
-            // pings every cycle and the heartbeat manager logs a spurious
-            // Warning (the connection is fine — Hyperliquid only closes after
-            // 60s idle). 20s keeps a comfortable margin under both bounds.
             ExchangeName::Hyperliquid => (hyperliquid::ws::PUBLIC_STREAM, 20u64),
-
-            // Kalshi sends server pings every 10s; client ping interval unused
-            // but set conservatively to match their documented 10s window.
             ExchangeName::Kalshi => (kalshi::ws::PUBLIC_STREAM, 10u64),
         };
 
@@ -86,7 +78,7 @@ impl ClientConfig {
         self
     }
 
-    pub fn set_api_credentials(
+    pub fn set_credentials(
         mut self,
         api_key: String,
         api_secret: String,

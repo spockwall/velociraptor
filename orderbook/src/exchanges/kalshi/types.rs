@@ -1,6 +1,5 @@
-use crate::connection::BasicClientMsgTrait;
 use serde::{Deserialize, Serialize};
-use stream_engine::BaseClientMessage;
+use msg::BaseClientMessage;
 
 /// A single `[price_dollars, contract_count_fp]` level from Kalshi's orderbook.
 /// Both are decimal strings (e.g. `["0.0800", "300.00"]`).
@@ -204,25 +203,9 @@ pub enum KalshiCfBenchmarksMessage {
     Base(BaseClientMessage),
 }
 
-impl BasicClientMsgTrait for KalshiCfBenchmarksMessage {
-    fn connected() -> Self {
-        Self::Base(BaseClientMessage::Connected)
-    }
-
-    fn disconnected() -> Self {
-        Self::Base(BaseClientMessage::Disconnected)
-    }
-
-    fn ping() -> Self {
-        Self::Base(BaseClientMessage::Ping)
-    }
-
-    fn pong() -> Self {
-        Self::Base(BaseClientMessage::Pong)
-    }
-
-    fn error(error: String) -> Self {
-        Self::Base(BaseClientMessage::Error(error))
+impl From<BaseClientMessage> for KalshiCfBenchmarksMessage {
+    fn from(base: BaseClientMessage) -> Self {
+        Self::Base(base)
     }
 }
 

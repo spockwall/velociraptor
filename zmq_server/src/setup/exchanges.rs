@@ -7,7 +7,7 @@
 //! Redis via the generic [`super::attach_redis`] hook keyed by `snap.symbol`.
 
 use libs::protocol::ExchangeName;
-use orderbook::connection::ClientConfig;
+use connection::ClientConfig;
 use orderbook::exchanges::binance::BinanceSubMsgBuilder;
 use orderbook::exchanges::coinbase::CoinbaseSubMsgBuilder;
 use orderbook::exchanges::hyperliquid::HyperliquidSubMsgBuilder;

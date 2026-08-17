@@ -22,7 +22,7 @@ use crate::exchanges::kalshi::utils::{build_market_ticker, current_window_close}
 use chrono::{Duration, Utc};
 use std::future::Future;
 use std::time::Duration as StdDuration;
-use stream_engine::SystemControl;
+use msg::SystemControl;
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
 

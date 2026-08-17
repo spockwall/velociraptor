@@ -1,12 +1,14 @@
-use crate::connection::MsgParserTrait;
 use crate::exchanges::binance::types::{
     BinanceDepthData, BinanceSubscribeResponse, BinanceTradeEvent,
 };
 use crate::types::stream::StreamMessage;
 use anyhow::Result;
+use msg::MsgParserTrait;
+use heartbeat::Beating;
 use libs::protocol::{ExchangeName, LastTradePrice};
 use libs::time::now_ns;
 use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
+use tokio_tungstenite::tungstenite::Message;
 use tracing::{error, info};
 
 pub struct BinanceMessageParser {
@@ -132,7 +134,9 @@ impl Default for BinanceMessageParser {
     }
 }
 
-impl MsgParserTrait<StreamMessage> for BinanceMessageParser {
+impl MsgParserTrait for BinanceMessageParser {
+    type Msg = StreamMessage;
+
     fn parse_message(&self, text: &str) -> Result<Vec<StreamMessage>> {
         // Subscription confirmation: {"result":null,"id":1}
         if let Ok(resp) = serde_json::from_str::<BinanceSubscribeResponse>(text) {
@@ -170,14 +174,17 @@ impl MsgParserTrait<StreamMessage> for BinanceMessageParser {
 
         self.dispatch(value, text)
     }
+}
 
-    // Binance uses protocol-level WebSocket ping frames — no application-level ping needed
-    fn build_ping(&self) -> Option<String> {
-        None
+/// Binance uses protocol-level WebSocket ping frames — no application-level
+/// keepalive.
+impl Beating for BinanceMessageParser {
+    fn build_ping(&self) -> Message {
+        Message::Ping(Vec::new().into())
     }
 
-    fn is_pong(&self, _text: &str) -> bool {
-        false
+    fn is_pong(&self, msg: &Message) -> bool {
+        matches!(msg, Message::Pong(_))
     }
 }
 

@@ -7,7 +7,7 @@ pub mod manager;
 pub mod metrics;
 pub mod state;
 
-pub use manager::HearthbeatManager;
+pub use manager::HeartbeatManager;
 pub use state::HealthStatus;
 use tokio_tungstenite::tungstenite::Message;
 

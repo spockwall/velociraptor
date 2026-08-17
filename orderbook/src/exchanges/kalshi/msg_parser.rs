@@ -1,4 +1,3 @@
-use crate::connection::MsgParserTrait;
 use crate::exchanges::kalshi::types::{
     KalshiCfBenchmarksMessage, KalshiCfBenchmarksSourceValue, KalshiCfBenchmarksValue,
     KalshiCfBenchmarksValueMsg, KalshiDeltaMsg, KalshiEnvelope, KalshiSnapshotMsg, KalshiTradeMsg,
@@ -6,10 +5,13 @@ use crate::exchanges::kalshi::types::{
 };
 use crate::types::stream::StreamMessage;
 use anyhow::Result;
+use msg::MsgParserTrait;
+use heartbeat::Beating;
 use libs::protocol::{ExchangeName, LastTradePrice, OrderStatus, Side, TradeId, UserEvent};
 use libs::time::{now_ns, parse_rfc3339_to_ns};
 use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
-use stream_engine::BaseClientMessage;
+use msg::BaseClientMessage;
+use tokio_tungstenite::tungstenite::Message;
 use tracing::{error, info, warn};
 
 pub struct KalshiMessageParser {
@@ -86,7 +88,9 @@ impl Default for KalshiCfBenchmarksMessageParser {
     }
 }
 
-impl MsgParserTrait<KalshiCfBenchmarksMessage> for KalshiCfBenchmarksMessageParser {
+impl MsgParserTrait for KalshiCfBenchmarksMessageParser {
+    type Msg = KalshiCfBenchmarksMessage;
+
     fn parse_message(&self, text: &str) -> Result<Vec<KalshiCfBenchmarksMessage>> {
         let envelope: KalshiEnvelope = match serde_json::from_str(text) {
             Ok(envelope) => envelope,
@@ -118,21 +122,36 @@ impl MsgParserTrait<KalshiCfBenchmarksMessage> for KalshiCfBenchmarksMessagePars
             }
         }
     }
+}
 
-    fn build_ping(&self) -> Option<String> {
-        None
+/// Kalshi uses server-initiated pings; we send bare WS ping control frames.
+impl Beating for KalshiCfBenchmarksMessageParser {
+    fn build_ping(&self) -> Message {
+        Message::Ping(Vec::new().into())
     }
 
-    fn is_ping(&self, text: &str) -> bool {
-        text.contains("\"ping\"")
+    /// Match Kalshi server pings (`{"id": N, "type": "ping"}`) so the
+    /// connection can reply.
+    fn is_ping(&self, msg: &Message) -> bool {
+        match msg {
+            Message::Ping(_) => true,
+            Message::Text(text) => text.contains("\"ping\""),
+            _ => false,
+        }
     }
 
-    fn is_pong(&self, text: &str) -> bool {
-        text.contains("\"pong\"")
+    fn is_pong(&self, msg: &Message) -> bool {
+        match msg {
+            Message::Pong(_) => true,
+            Message::Text(text) => text.contains("\"pong\""),
+            _ => false,
+        }
     }
 }
 
-impl MsgParserTrait<StreamMessage> for KalshiMessageParser {
+impl MsgParserTrait for KalshiMessageParser {
+    type Msg = StreamMessage;
+
     fn parse_message(&self, text: &str) -> Result<Vec<StreamMessage>> {
         let envelope: KalshiEnvelope = match serde_json::from_str(text) {
             Ok(e) => e,
@@ -168,21 +187,31 @@ impl MsgParserTrait<StreamMessage> for KalshiMessageParser {
             }
         }
     }
+}
 
-    /// Kalshi uses server-initiated pings: `{"id": N, "type": "ping"}`.
-    /// We don't send client pings; return None so ConnectionBase sends a
-    /// bare WebSocket ping control frame instead.
-    fn build_ping(&self) -> Option<String> {
-        None
+/// Kalshi uses server-initiated pings: `{"id": N, "type": "ping"}`.
+/// We don't send client pings — bare WS ping control frames suffice.
+impl Beating for KalshiMessageParser {
+    fn build_ping(&self) -> Message {
+        Message::Ping(Vec::new().into())
     }
 
-    /// Match Kalshi server pings so ConnectionBase can reply.
-    fn is_ping(&self, text: &str) -> bool {
-        text.contains("\"ping\"")
+    /// Match Kalshi server pings (`{"id": N, "type": "ping"}`) so the
+    /// connection can reply.
+    fn is_ping(&self, msg: &Message) -> bool {
+        match msg {
+            Message::Ping(_) => true,
+            Message::Text(text) => text.contains("\"ping\""),
+            _ => false,
+        }
     }
 
-    fn is_pong(&self, text: &str) -> bool {
-        text.contains("\"pong\"")
+    fn is_pong(&self, msg: &Message) -> bool {
+        match msg {
+            Message::Pong(_) => true,
+            Message::Text(text) => text.contains("\"pong\""),
+            _ => false,
+        }
     }
 }
 
@@ -543,9 +572,9 @@ fn ms_opt_to_ns(ms: Option<i64>) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::connection::MsgParserTrait;
     use crate::orderbook::Orderbook;
     use crate::types::stream::StreamMessage;
+    use msg::MsgParserTrait;
     use orderbook_core::{OrderbookAction, OrderbookUpdate};
 
     fn parser() -> KalshiMessageParser {
@@ -981,8 +1010,10 @@ mod tests {
     #[test]
     fn is_ping_detection() {
         let p = parser();
-        assert!(p.is_ping(r#"{"type":"ping","id":1}"#));
-        assert!(!p.is_ping(r#"{"type":"orderbook_snapshot","sid":1}"#));
+        assert!(p.is_ping(&Message::Text(r#"{"type":"ping","id":1}"#.into())));
+        assert!(!p.is_ping(&Message::Text(
+            r#"{"type":"orderbook_snapshot","sid":1}"#.into()
+        )));
     }
 
     #[test]

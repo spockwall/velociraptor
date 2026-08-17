@@ -5,7 +5,6 @@ pub mod kalshi;
 pub mod okx;
 pub mod polymarket;
 
-use crate::connection::{ClientConfig, ClientTrait};
 use crate::exchanges::binance::BinanceClient;
 use crate::exchanges::coinbase::CoinbaseClient;
 use crate::exchanges::hyperliquid::HyperliquidClient;
@@ -13,9 +12,10 @@ use crate::exchanges::kalshi::KalshiClient;
 use crate::exchanges::okx::OkxClient;
 use crate::exchanges::polymarket::PolymarketClient;
 use crate::types::stream::StreamMessage;
+use connection::{ClientConfig, ClientExecutable};
 use libs::protocol::ExchangeName;
+use msg::SystemControl;
 use std::time::Duration;
-use stream_engine::SystemControl;
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tracing::{error, info, warn};
 
@@ -25,7 +25,7 @@ pub struct ConnectionFactory {
 }
 
 impl ConnectionFactory {
-    pub fn create_connection(&self, system_control: SystemControl) -> Box<dyn ClientTrait> {
+    pub fn create_connection(&self, system_control: SystemControl) -> Box<dyn ClientExecutable> {
         match self.config.exchange {
             ExchangeName::Binance | ExchangeName::BinanceSpot => Box::new(BinanceClient::new(
                 self.config.clone(),

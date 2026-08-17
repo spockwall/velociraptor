@@ -1405,6 +1405,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "connection"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "futures-util",
+ "heartbeat",
+ "libs",
+ "msg",
+ "rand 0.10.1",
+ "rsa",
+ "stream-engine",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "const-hex"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2371,6 +2390,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "heartbeat"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "tokio-tungstenite",
+ "tracing",
+]
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3045,6 +3073,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "msg"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+]
+
+[[package]]
 name = "native-tls"
 version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3286,17 +3322,19 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "clap",
+ "connection",
  "ctrlc",
  "dashmap",
  "dotenvy",
  "futures",
  "futures-util",
+ "heartbeat",
  "hex",
  "hmac",
  "lazy_static",
  "libs",
+ "msg",
  "orderbook-core",
- "rand 0.10.1",
  "recorder",
  "redis",
  "reqwest 0.12.28",
@@ -4959,6 +4997,7 @@ version = "0.1.0"
 dependencies = [
  "dashmap",
  "libs",
+ "msg",
  "orderbook-core",
  "serde",
  "tokio",
@@ -6482,10 +6521,12 @@ dependencies = [
  "anyhow",
  "chrono",
  "clap",
+ "connection",
  "dashmap",
  "dotenvy",
  "futures-util",
  "libs",
+ "msg",
  "orderbook",
  "recorder",
  "rmp-serde",

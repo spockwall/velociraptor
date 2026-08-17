@@ -16,14 +16,14 @@ use clap::Parser;
 use libs::configs::Config;
 use libs::logging::init_logging;
 use libs::protocol::{ExchangeName, LastTradePrice, OrderbookSnapshot};
-use orderbook::connection::ClientConfig;
+use connection::ClientConfig;
 use orderbook::exchanges::binance::BinanceSubMsgBuilder;
 use orderbook::exchanges::coinbase::CoinbaseSubMsgBuilder;
 use orderbook::exchanges::hyperliquid::HyperliquidSubMsgBuilder;
 use orderbook::exchanges::okx::OkxSubMsgBuilder;
 use orderbook::{StreamEngine, StreamSystem, StreamSystemConfig};
 use recorder::{RecorderEvent, RotationPolicy, StorageConfig, StorageWriter};
-use stream_engine::SystemControl;
+use msg::SystemControl;
 use tokio::sync::mpsc;
 use tracing::{error, info};
 

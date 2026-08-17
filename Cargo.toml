@@ -1,10 +1,25 @@
 [workspace]
-members = ["libs","orderbook","recorder","executor","backend","zmq_server","crates/orderbook","crates/stream-engine"]
+members = [
+    "libs",
+    "orderbook",
+    "recorder",
+    "executor",
+    "backend",
+    "zmq_server",
+    "crates/orderbook",
+    "crates/stream-engine",
+    "crates/connection",
+    "crates/heartbeat",
+    "crates/msg",
+]
 resolver = "2"
 
 [workspace.dependencies]
 libs = { path = "libs", features = ["redis", "logging"] }
 orderbook = { path = "orderbook" }
+connection = { path = "crates/connection" }
+heartbeat = { path = "crates/heartbeat" }
+msg = { path = "crates/msg" }
 orderbook-core = { path = "crates/orderbook" }
 stream-engine = { path = "crates/stream-engine" }
 recorder = { path = "recorder" }
@@ -19,6 +34,7 @@ futures-util = "0.3"
 hex = "0.4"
 hmac = "0.12"
 ordered-float = "5.0.0"
+rand = "0.10.0"
 
 # msgpack for Rust
 rmp-serde = "1.1"
@@ -40,8 +56,12 @@ rsa = { version = "0.9", features = ["sha2", "pem"] }
 
 # Logging/Tracing
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "time"] }
-tracing-appender = "0.2"  # File rotation
+tracing-subscriber = { version = "0.3", features = [
+    "env-filter",
+    "json",
+    "time",
+] }
+tracing-appender = "0.2" # File rotation
 
 # Async runtime
 tokio = { version = "1.35", features = ["full", "tracing"] }
@@ -57,10 +77,17 @@ uuid = { version = "1.6", features = ["v4", "serde"] }
 zmq = { version = "0.10" }
 
 # HTTP client (used at startup for Polymarket token resolution)
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = [
+    "blocking",
+    "json",
+    "rustls-tls",
+] }
 
 # Redis (tokio async, connection manager)
-redis = { version = "0.27", default-features = false, features = ["tokio-comp", "connection-manager"] }
+redis = { version = "0.27", default-features = false, features = [
+    "tokio-comp",
+    "connection-manager",
+] }
 
 # Axum + tower-http (backend HTTP API)
 axum = "0.7"

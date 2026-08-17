@@ -1,4 +1,3 @@
-use crate::connection::{ClientConfig, ClientTrait, client::ClientBase};
 use crate::exchanges::ExchangeName;
 use crate::exchanges::kalshi::auth::ws_upgrade_headers;
 use crate::exchanges::kalshi::types::KalshiCfBenchmarksMessage;
@@ -6,7 +5,8 @@ use crate::exchanges::kalshi::{KalshiCfBenchmarksMessageParser, KalshiMessagePar
 use crate::types::stream::StreamMessage;
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
-use stream_engine::SystemControl;
+use connection::{ClientConfig, ClientExecutable, client::ClientBase};
+use msg::SystemControl;
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::warn;
 
@@ -20,7 +20,7 @@ use tracing::warn;
 ///
 /// Get a key pair at: https://kalshi.com/account/profile/api-keys
 pub struct KalshiClient {
-    inner: ClientBase<KalshiMessageParser, StreamMessage>,
+    inner: ClientBase<KalshiMessageParser>,
 }
 
 impl KalshiClient {
@@ -66,7 +66,7 @@ impl KalshiClient {
 }
 
 #[async_trait]
-impl ClientTrait for KalshiClient {
+impl ClientExecutable for KalshiClient {
     async fn run(&mut self) -> Result<()> {
         self.inner.run().await
     }
@@ -78,7 +78,7 @@ impl ClientTrait for KalshiClient {
 /// messages directly to an mpsc channel and does not pass through
 /// `StreamEngine`.
 pub struct KalshiCfBenchmarksClient {
-    inner: ClientBase<KalshiCfBenchmarksMessageParser, KalshiCfBenchmarksMessage>,
+    inner: ClientBase<KalshiCfBenchmarksMessageParser>,
 }
 
 impl KalshiCfBenchmarksClient {
@@ -115,7 +115,7 @@ impl KalshiCfBenchmarksClient {
 }
 
 #[async_trait]
-impl ClientTrait for KalshiCfBenchmarksClient {
+impl ClientExecutable for KalshiCfBenchmarksClient {
     async fn run(&mut self) -> Result<()> {
         self.inner.run().await
     }

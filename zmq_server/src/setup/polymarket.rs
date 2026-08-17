@@ -9,12 +9,13 @@
 //!
 //! See [`super::rolling`] for the lifecycle-shape docstring shared with Kalshi.
 
+use connection::{ClientConfig, ClientExecutable};
 use libs::configs::PolymarketMarketConfig;
 use libs::credentials::PolymarketCredentials;
 use libs::endpoints::polymarket as poly_endpoints;
 use libs::protocol::{ExchangeName, OrderbookSnapshot};
 use libs::redis_client::{keys::RedisKey, RedisHandle};
-use orderbook::connection::{ClientConfig, ClientTrait};
+use msg::SystemControl;
 use orderbook::exchanges::polymarket::{
     resolve_assets_with_labels, run_rolling_scheduler as polymarket_rolling,
     PolymarketLabeledAsset, PolymarketSubMsgBuilder, PolymarketUserSubMsgBuilder,
@@ -24,7 +25,6 @@ use orderbook::types::stream::StreamMessage;
 use orderbook::{
     PolymarketClient, StreamEngine, StreamEngineBus, StreamSystem, StreamSystemConfig,
 };
-use stream_engine::SystemControl;
 use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
@@ -352,7 +352,7 @@ async fn run_user_channel_once(
     let cfg = ClientConfig::new(ExchangeName::Polymarket)
         .set_ws_url(poly_endpoints::polymarket::ws::USER_STREAM)
         .set_subscription_message(sub_json)
-        .set_api_credentials(
+        .set_credentials(
             creds.api_key.clone(),
             creds.secret.clone(),
             creds.passphrase.clone(),

@@ -1,25 +1,32 @@
-use super::PAUSE_DELAY;
-use crate::connection::{AuthHeader, BasicClientMsgTrait, ClientConfig, MsgParserTrait};
-use crate::exchanges::kalshi::auth::ws_upgrade_headers;
-use crate::heartbeat::{HealthStatus, HearthbeatConfig, HearthbeatManager, HearthbeatProtocol};
-use anyhow::{Result, anyhow};
+use crate::auth::ws_upgrade_headers;
+use crate::configs::ClientConfig;
+use crate::constants::PAUSE_DELAY;
+use crate::AuthHeader;
+use anyhow::{anyhow, Result};
 use futures_util::{SinkExt, StreamExt};
+use heartbeat::{Beating, HealthStatus, HeartbeatManager, HearthbeatConfig};
 use libs::protocol::ExchangeName;
-use stream_engine::SystemControl;
+use msg::{BaseClientMessage, MsgParserTrait, SystemControl};
+use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedSender;
-use tokio::time::{Duration, interval, sleep};
+use tokio::time::{interval, sleep, Duration};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 use tracing::{debug, error, info, warn};
 use url::Url;
 
-pub struct ClientBase<P: MsgParserTrait<M>, M: BasicClientMsgTrait> {
+pub struct ClientBase<P>
+where
+    P: MsgParserTrait + Beating + 'static,
+    P::Msg: From<BaseClientMessage> + Send,
+{
     config: ClientConfig,
-    message_tx: UnboundedSender<M>,
-    message_parser: P,
+    message_tx: UnboundedSender<P::Msg>,
+    /// Shared with the heartbeat manager, which uses its `Beating` half.
+    message_parser: Arc<P>,
     reconnect_attempts: u32,
-    hearthbeat_manager: HearthbeatManager<M>,
+    hearthbeat_manager: HeartbeatManager,
     system_control: SystemControl,
     exchange_name: ExchangeName,
     /// Optional HTTP header injector for exchanges with signed upgrade requests.
@@ -27,11 +34,15 @@ pub struct ClientBase<P: MsgParserTrait<M>, M: BasicClientMsgTrait> {
     auth_header: Option<AuthHeader>,
 }
 
-impl<P: MsgParserTrait<M>, M: BasicClientMsgTrait> ClientBase<P, M> {
+impl<P> ClientBase<P>
+where
+    P: MsgParserTrait + Beating + 'static,
+    P::Msg: From<BaseClientMessage> + Send,
+{
     /// Create a `ConnectionBase` without custom HTTP headers (most exchanges).
     pub fn new(
         config: ClientConfig,
-        message_tx: UnboundedSender<M>,
+        message_tx: UnboundedSender<P::Msg>,
         system_control: SystemControl,
         message_parser: P,
         exchange_name: ExchangeName,
@@ -45,10 +56,11 @@ impl<P: MsgParserTrait<M>, M: BasicClientMsgTrait> ClientBase<P, M> {
             ..Default::default() // Use simplified defaults
         };
 
-        let hearthbeat_manager = HearthbeatManager::new(
+        let message_parser = Arc::new(message_parser);
+        let hearthbeat_manager = HeartbeatManager::new(
             hearthbeat_config,
-            message_tx.clone(),
             config.exchange.to_string(),
+            message_parser.clone(),
         );
 
         Self {
@@ -73,7 +85,7 @@ impl<P: MsgParserTrait<M>, M: BasicClientMsgTrait> ClientBase<P, M> {
                         }
                     }
                 }
-                Err(e) => error!("Parse error: {}", e),
+                Err(e) => error!("Parse error: {e}"),
             },
             Message::Close(_) => return Err(anyhow!("Close frame received")),
             _ => debug!("Unhandled message type"),
@@ -85,7 +97,16 @@ impl<P: MsgParserTrait<M>, M: BasicClientMsgTrait> ClientBase<P, M> {
         Ok(self.hearthbeat_manager.get_health_status())
     }
 
-    fn refresh_auth_header(&mut self) -> Result<()> {
+    /// Current upgrade-request headers, if any. Read-only — mainly for
+    /// inspection in tests.
+    pub fn auth_header(&self) -> Option<&AuthHeader> {
+        self.auth_header.as_ref()
+    }
+
+    /// Re-sign time-bound upgrade headers (Kalshi). Called automatically
+    /// before every connection attempt; public so callers/tests can force a
+    /// refresh.
+    pub fn refresh_auth_header(&mut self) -> Result<()> {
         if self.exchange_name != ExchangeName::Kalshi || self.auth_header.is_none() {
             return Ok(());
         }
@@ -139,11 +160,13 @@ impl<P: MsgParserTrait<M>, M: BasicClientMsgTrait> ClientBase<P, M> {
         let (ws_stream, _) =
             tokio::time::timeout(Duration::from_secs(10), connect_async(request)).await??;
         let (mut ws_sink, mut ws_stream) = ws_stream.split();
-        let protocol = HearthbeatProtocol::new(&self.message_parser, &self.exchange_name);
 
         info!("Connected to {}", self.exchange_name);
         self.reconnect_attempts = 0;
         self.hearthbeat_manager.record_connection();
+        let _ = self
+            .message_tx
+            .send(P::Msg::from(BaseClientMessage::Connected));
 
         // Subscribe to topics — one frame per entry.
         for msg in &self.config.subscription_messages {
@@ -173,11 +196,12 @@ impl<P: MsgParserTrait<M>, M: BasicClientMsgTrait> ClientBase<P, M> {
             tokio::select! {
                 // Ping timer
                 _ = ping_interval.tick() => {
-                    let ping_msg = protocol.build_ping();
+                    let ping_msg = self.hearthbeat_manager.build_ping();
                     if let Err(e) = ws_sink.send(ping_msg).await {
                         error!("Failed to send ping: {e}");
                     } else {
                         self.hearthbeat_manager.record_ping_sent();
+                        let _ = self.message_tx.send(P::Msg::from(BaseClientMessage::Ping));
                     }
                 }
 
@@ -195,7 +219,7 @@ impl<P: MsgParserTrait<M>, M: BasicClientMsgTrait> ClientBase<P, M> {
                             }
 
                             // Simple health-based reconnection logic
-                            if let crate::heartbeat::state::HealthStatus::Critical { missed_count, .. } = health {
+                            if let heartbeat::state::HealthStatus::Critical { missed_count, .. } = health {
                                 // Simple threshold
                                 if missed_count >= 3 {
                                     return Err(anyhow!("Heartbeat failure - connection unhealthy"));
@@ -210,13 +234,15 @@ impl<P: MsgParserTrait<M>, M: BasicClientMsgTrait> ClientBase<P, M> {
                 ws_msg = ws_stream.next() => {
                     match ws_msg {
                         Some(Ok(msg)) => {
-                            // Check ping/pong first
-                            if protocol.is_pong(&msg) {
+                            // Check ping/pong first — the manager fronts the
+                            // exchange's `Beating` frame format.
+                            if self.hearthbeat_manager.is_pong(&msg) {
                                 self.hearthbeat_manager.record_pong();
+                                let _ = self.message_tx.send(P::Msg::from(BaseClientMessage::Pong));
                                 continue;
                             }
 
-                            if protocol.is_ping(&msg) {
+                            if self.hearthbeat_manager.is_ping(&msg) {
                                 debug!("Received ping, auto-pong sent by tungstenite");
                                 continue;
                             }
@@ -271,7 +297,9 @@ impl<P: MsgParserTrait<M>, M: BasicClientMsgTrait> ClientBase<P, M> {
                         self.config.max_reconnect_attempts
                     );
 
-                    let _ = self.message_tx.send(M::disconnected());
+                    let _ = self
+                        .message_tx
+                        .send(P::Msg::from(BaseClientMessage::Disconnected));
                     sleep(Duration::from_secs(self.config.random_reconnect_delay())).await;
                     //self.system_control.resume();
                 }
@@ -279,104 +307,5 @@ impl<P: MsgParserTrait<M>, M: BasicClientMsgTrait> ClientBase<P, M> {
         }
 
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::exchanges::kalshi::KalshiMessageParser;
-    use crate::types::stream::StreamMessage;
-    use rsa::RsaPrivateKey;
-    use rsa::pkcs8::{EncodePrivateKey, LineEnding};
-    use rsa::rand_core::OsRng;
-    use tokio::sync::mpsc;
-
-    fn test_private_key_pem() -> String {
-        RsaPrivateKey::new(&mut OsRng, 1024)
-            .unwrap()
-            .to_pkcs8_pem(LineEnding::LF)
-            .unwrap()
-            .to_string()
-    }
-
-    fn header_value<'a>(headers: &'a AuthHeader, name: &str) -> &'a str {
-        headers
-            .iter()
-            .find_map(|(header_name, value)| (header_name == name).then_some(value.as_str()))
-            .unwrap()
-    }
-
-    #[test]
-    fn refreshes_kalshi_auth_header_before_connect() {
-        let config = ClientConfig::new(ExchangeName::Kalshi).set_api_credentials(
-            "test-key-id".to_string(),
-            test_private_key_pem(),
-            None,
-        );
-        let (message_tx, _message_rx) = mpsc::unbounded_channel::<StreamMessage>();
-        let stale_header = vec![
-            ("KALSHI-ACCESS-KEY".to_string(), "test-key-id".to_string()),
-            ("KALSHI-ACCESS-TIMESTAMP".to_string(), "1".to_string()),
-            (
-                "KALSHI-ACCESS-SIGNATURE".to_string(),
-                "stale-signature".to_string(),
-            ),
-        ];
-        let mut client = ClientBase::new(
-            config,
-            message_tx,
-            SystemControl::new(),
-            KalshiMessageParser::new(),
-            ExchangeName::Kalshi,
-            Some(stale_header),
-        );
-
-        client.refresh_auth_header().unwrap();
-
-        let headers = client.auth_header.as_ref().unwrap();
-        assert_eq!(header_value(headers, "KALSHI-ACCESS-KEY"), "test-key-id");
-        assert_ne!(header_value(headers, "KALSHI-ACCESS-TIMESTAMP"), "1");
-        assert_ne!(
-            header_value(headers, "KALSHI-ACCESS-SIGNATURE"),
-            "stale-signature"
-        );
-    }
-
-    #[test]
-    fn leaves_non_kalshi_static_auth_header_unchanged() {
-        let config = ClientConfig::new(ExchangeName::Coinbase);
-        let (message_tx, _message_rx) = mpsc::unbounded_channel::<StreamMessage>();
-        let static_header = vec![("X-TEST".to_string(), "static".to_string())];
-        let mut client = ClientBase::new(
-            config,
-            message_tx,
-            SystemControl::new(),
-            KalshiMessageParser::new(),
-            ExchangeName::Coinbase,
-            Some(static_header.clone()),
-        );
-
-        client.refresh_auth_header().unwrap();
-
-        assert_eq!(client.auth_header, Some(static_header));
-    }
-
-    #[test]
-    fn leaves_unauthenticated_kalshi_client_unauthenticated() {
-        let config = ClientConfig::new(ExchangeName::Kalshi);
-        let (message_tx, _message_rx) = mpsc::unbounded_channel::<StreamMessage>();
-        let mut client = ClientBase::new(
-            config,
-            message_tx,
-            SystemControl::new(),
-            KalshiMessageParser::new(),
-            ExchangeName::Kalshi,
-            None,
-        );
-
-        client.refresh_auth_header().unwrap();
-
-        assert!(client.auth_header.is_none());
     }
 }

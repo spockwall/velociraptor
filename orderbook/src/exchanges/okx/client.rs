@@ -1,14 +1,14 @@
-use crate::connection::{ClientConfig, ClientTrait, client::ClientBase};
 use crate::exchanges::okx::OkxMessageParser;
 use crate::types::stream::StreamMessage;
 use anyhow::Result;
 use async_trait::async_trait;
+use connection::{ClientConfig, ClientExecutable, client::ClientBase};
 use libs::protocol::ExchangeName;
-use stream_engine::SystemControl;
+use msg::SystemControl;
 use tokio::sync::mpsc::UnboundedSender;
 
 pub struct OkxClient {
-    inner: ClientBase<OkxMessageParser, StreamMessage>,
+    inner: ClientBase<OkxMessageParser>,
 }
 
 impl OkxClient {
@@ -34,7 +34,7 @@ impl OkxClient {
 }
 
 #[async_trait]
-impl ClientTrait for OkxClient {
+impl ClientExecutable for OkxClient {
     async fn run(&mut self) -> Result<()> {
         self.inner.run().await
     }

@@ -1,14 +1,14 @@
-use crate::connection::{ClientConfig, ClientTrait, client::ClientBase};
 use crate::exchanges::hyperliquid::HyperliquidMessageParser;
 use crate::types::stream::StreamMessage;
 use anyhow::Result;
 use async_trait::async_trait;
+use connection::{ClientConfig, ClientExecutable, client::ClientBase};
 use libs::protocol::ExchangeName;
-use stream_engine::SystemControl;
+use msg::SystemControl;
 use tokio::sync::mpsc::UnboundedSender;
 
 pub struct HyperliquidClient {
-    inner: ClientBase<HyperliquidMessageParser, StreamMessage>,
+    inner: ClientBase<HyperliquidMessageParser>,
 }
 
 impl HyperliquidClient {
@@ -31,7 +31,7 @@ impl HyperliquidClient {
 }
 
 #[async_trait]
-impl ClientTrait for HyperliquidClient {
+impl ClientExecutable for HyperliquidClient {
     async fn run(&mut self) -> Result<()> {
         self.inner.run().await
     }

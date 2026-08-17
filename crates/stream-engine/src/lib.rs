@@ -2,16 +2,15 @@
 //! in the `orderbook` crate: the message/event types flowing through it, the
 //! typed hook registry, and the engine task itself.
 
-pub mod control;
 pub mod engine;
 pub mod hooks;
 pub mod utils;
 
-pub use control::SystemControl;
 pub use engine::{StreamEngine, StreamEngineBus, StreamEngineHandle};
 pub use hooks::HookRegistry;
 
 use libs::protocol::{LastTradePrice, OrderbookSnapshot, UserEvent};
+use msg::BaseClientMessage;
 use orderbook_core::OrderbookUpdate;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
@@ -61,41 +60,9 @@ pub enum StreamMessage {
     Base(BaseClientMessage),
 }
 
-impl BasicClientMsgTrait for StreamMessage {
-    fn connected() -> Self {
-        Self::Base(BaseClientMessage::Connected)
-    }
-
-    fn disconnected() -> Self {
-        Self::Base(BaseClientMessage::Disconnected)
-    }
-
-    fn ping() -> Self {
-        Self::Base(BaseClientMessage::Ping)
-    }
-
-    fn pong() -> Self {
-        Self::Base(BaseClientMessage::Pong)
-    }
-
-    fn error(error: String) -> Self {
-        Self::Base(BaseClientMessage::Error(error))
+impl From<BaseClientMessage> for StreamMessage {
+    fn from(base: BaseClientMessage) -> Self {
+        Self::Base(base)
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum BaseClientMessage {
-    Ping,
-    Pong,
-    Error(String),
-    Connected,
-    Disconnected,
-}
-
-pub trait BasicClientMsgTrait {
-    fn connected() -> Self;
-    fn disconnected() -> Self;
-    fn ping() -> Self;
-    fn pong() -> Self;
-    fn error(error: String) -> Self;
-}

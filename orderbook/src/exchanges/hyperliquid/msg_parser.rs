@@ -1,10 +1,12 @@
-use crate::connection::MsgParserTrait;
 use crate::exchanges::hyperliquid::types::{HlBookData, HlWsMessage};
 use crate::types::stream::StreamMessage;
 use anyhow::Result;
+use msg::MsgParserTrait;
+use heartbeat::Beating;
 use libs::protocol::ExchangeName;
 use libs::time::now_ns;
 use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
+use tokio_tungstenite::tungstenite::Message;
 use tracing::{error, info, warn};
 
 pub struct HyperliquidMessageParser {
@@ -25,7 +27,9 @@ impl Default for HyperliquidMessageParser {
     }
 }
 
-impl MsgParserTrait<StreamMessage> for HyperliquidMessageParser {
+impl MsgParserTrait for HyperliquidMessageParser {
+    type Msg = StreamMessage;
+
     fn parse_message(&self, text: &str) -> Result<Vec<StreamMessage>> {
         let envelope: HlWsMessage = match serde_json::from_str(text) {
             Ok(m) => m,
@@ -124,20 +128,26 @@ impl MsgParserTrait<StreamMessage> for HyperliquidMessageParser {
             exchange: self.exchange_name.clone(),
         })])
     }
+}
 
+impl Beating for HyperliquidMessageParser {
     /// Hyperliquid expects {"method":"ping"} as an application-level keep-alive.
-    /// The infrastructure wraps this in a WebSocket binary ping control frame,
-    /// which most servers (including Hyperliquid) respond to with a pong.
-    fn build_ping(&self) -> Option<String> {
-        Some(r#"{"method":"ping"}"#.to_string())
+    fn build_ping(&self) -> Message {
+        Message::Text(r#"{"method":"ping"}"#.into())
     }
 
-    /// Recognise the application-level pong: {"channel":"pong"}
-    fn is_pong(&self, text: &str) -> bool {
-        text.contains("\"pong\"")
+    /// Recognise the application-level pong ({"channel":"pong"}) as well as
+    /// WS-protocol pong frames.
+    fn is_pong(&self, msg: &Message) -> bool {
+        match msg {
+            Message::Pong(_) => true,
+            Message::Text(text) => text.contains("\"pong\""),
+            _ => false,
+        }
     }
 
-    fn is_ping(&self, _text: &str) -> bool {
-        false
+    /// Hyperliquid never sends application-level pings.
+    fn is_ping(&self, msg: &Message) -> bool {
+        matches!(msg, Message::Ping(_))
     }
 }

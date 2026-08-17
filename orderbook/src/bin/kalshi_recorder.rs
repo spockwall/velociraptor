@@ -32,7 +32,7 @@ use libs::credentials::KalshiCredentials;
 use libs::endpoints::kalshi::kalshi;
 use libs::logging::init_logging;
 use libs::protocol::{ExchangeName, LastTradePrice, OrderbookSnapshot};
-use orderbook::connection::ClientConfig;
+use connection::ClientConfig;
 use orderbook::exchanges::kalshi::{KalshiSubMsgBuilder, WindowTask, run_rolling_scheduler};
 use orderbook::{StreamEngine, StreamSystem, StreamSystemConfig};
 use recorder::format::{SnapshotRecord, TradeRecord};
@@ -41,7 +41,7 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use stream_engine::SystemControl;
+use msg::SystemControl;
 use tracing::{error, info};
 
 const DEFAULT_CONFIG: &str = "configs/dev/kalshi.yaml";
@@ -231,7 +231,7 @@ async fn spawn_window(
                 .with_ticker(&ticker)
                 .build(),
         )
-        .set_api_credentials(args.creds.api_key.clone(), args.creds.secret.clone(), None);
+        .set_credentials(args.creds.api_key.clone(), args.creds.secret.clone(), None);
 
     let mut cfg = StreamSystemConfig::new();
     cfg.with_exchange(conn_cfg);

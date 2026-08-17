@@ -6,19 +6,19 @@
 //!
 //! See [`super::rolling`] for the lifecycle-shape docstring shared with Polymarket.
 
+use connection::{ClientConfig, ClientExecutable};
 use libs::configs::KalshiMarketConfig;
 use libs::credentials::KalshiCredentials;
 use libs::endpoints::kalshi::kalshi;
 use libs::protocol::{ExchangeName, OrderbookSnapshot};
 use libs::redis_client::{keys::RedisKey, RedisHandle};
-use orderbook::connection::{ClientConfig, ClientTrait};
+use msg::SystemControl;
 use orderbook::exchanges::kalshi::{
     run_rolling_scheduler as kalshi_rolling, KalshiClient, KalshiSubMsgBuilder,
     WindowTask as KalshiWindowTask,
 };
 use orderbook::types::stream::StreamMessage;
 use orderbook::{StreamEngine, StreamEngineBus, StreamSystem, StreamSystemConfig};
-use stream_engine::SystemControl;
 use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
@@ -111,7 +111,7 @@ async fn spawn_kalshi_window(
                 .with_ticker(&ticker)
                 .build(),
         )
-        .set_api_credentials(creds.api_key, creds.secret, None);
+        .set_credentials(creds.api_key, creds.secret, None);
 
     let mut cfg = StreamSystemConfig::new();
     cfg.with_exchange(conn_cfg);
@@ -306,7 +306,7 @@ async fn run_user_channel_once(
     let cfg = ClientConfig::new(ExchangeName::Kalshi)
         .set_ws_url(kalshi::ws::PUBLIC_STREAM)
         .set_subscription_message(sub_json)
-        .set_api_credentials(creds.api_key.clone(), creds.secret.clone(), None);
+        .set_credentials(creds.api_key.clone(), creds.secret.clone(), None);
 
     let (tx, mut rx) = mpsc::unbounded_channel::<StreamMessage>();
     let control = SystemControl::new();

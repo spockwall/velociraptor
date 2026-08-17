@@ -26,13 +26,13 @@ use libs::configs::PolymarketFileConfig;
 use libs::credentials::PolymarketCredentials;
 use libs::endpoints::polymarket::polymarket;
 use libs::protocol::{ExchangeName, UserEvent};
-use orderbook::connection::{ClientConfig, ClientTrait};
+use connection::{ClientConfig, ClientExecutable};
 use orderbook::exchanges::polymarket::{
     WindowTask, build_client, fetch_condition_id, run_rolling_scheduler,
 };
 use orderbook::types::stream::StreamMessage;
 use orderbook::{PolymarketClient, PolymarketSubMsgBuilder};
-use stream_engine::SystemControl;
+use msg::SystemControl;
 use tokio::sync::mpsc;
 
 const CREDENTIALS_PATH: &str = "credentials/polymarket.yaml";
@@ -77,7 +77,7 @@ async fn spawn_user_channel_task(
     let cfg = ClientConfig::new(ExchangeName::Polymarket)
         .set_ws_url(polymarket::ws::USER_STREAM)
         .set_subscription_message(sub_json)
-        .set_api_credentials(
+        .set_credentials(
             creds.api_key.clone(),
             creds.secret.clone(),
             creds.passphrase.clone(),

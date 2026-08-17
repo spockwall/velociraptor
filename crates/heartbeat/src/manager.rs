@@ -13,7 +13,7 @@ use tracing::{debug, error, info, warn};
 /// format (via the injected [`Beating`] impl) plus the health bookkeeping.
 /// Callers report lifecycle events via `record_*` and forward any
 /// connected/ping/pong notifications on their own channels.
-pub struct HearthbeatManager {
+pub struct HeartbeatManager {
     state: HearthbeatState,
     config: HearthbeatConfig,
     format: Arc<dyn Beating>,
@@ -23,7 +23,7 @@ pub struct HearthbeatManager {
 
 /// The manager is itself `Beating`: it fronts the injected exchange format,
 /// so callers hold one object for both semantics and bookkeeping.
-impl Beating for HearthbeatManager {
+impl Beating for HeartbeatManager {
     fn build_ping(&self) -> Message {
         self.format.build_ping()
     }
@@ -37,7 +37,7 @@ impl Beating for HearthbeatManager {
     }
 }
 
-impl HearthbeatManager {
+impl HeartbeatManager {
     pub fn new(config: HearthbeatConfig, exchange_name: String, format: Arc<dyn Beating>) -> Self {
         Self {
             state: HearthbeatState::new(config.max_missed_pongs),

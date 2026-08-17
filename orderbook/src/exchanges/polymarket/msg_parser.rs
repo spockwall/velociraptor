@@ -1,14 +1,16 @@
-use crate::connection::MsgParserTrait;
 use crate::exchanges::polymarket::types::{
     PolyLastTradePriceEvent, PolyOrderEvent, PolyTradeEvent, PolymarketBookEvent,
     PolymarketPriceChangeEvent,
 };
 use crate::types::stream::StreamMessage;
 use anyhow::Result;
+use msg::MsgParserTrait;
+use heartbeat::Beating;
 use libs::protocol::{ExchangeName, LastTradePrice, OrderStatus, Side, UserEvent};
 use libs::time::now_ns;
 use libs::time::parse_ms_to_ns;
 use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
+use tokio_tungstenite::tungstenite::Message;
 use tracing::{error, info, warn};
 
 /// Which Polymarket WS channel this parser instance is bound to.
@@ -70,7 +72,9 @@ impl Default for PolymarketMessageParser {
     }
 }
 
-impl MsgParserTrait<StreamMessage> for PolymarketMessageParser {
+impl MsgParserTrait for PolymarketMessageParser {
+    type Msg = StreamMessage;
+
     fn parse_message(&self, text: &str) -> Result<Vec<StreamMessage>> {
         let value: serde_json::Value = match serde_json::from_str(text) {
             Ok(v) => v,
@@ -123,25 +127,31 @@ impl MsgParserTrait<StreamMessage> for PolymarketMessageParser {
         }
         Ok(messages)
     }
+}
 
+impl Beating for PolymarketMessageParser {
     /// Client sends `"PING"` every ~50s **on the user channel only**;
     /// server replies `"PONG"`. The market channel doesn't require
-    /// application-level pings — return `None` so the connection falls
-    /// back to a WS-protocol ping frame (auto-pong by tungstenite handles
-    /// it for free).
-    fn build_ping(&self) -> Option<String> {
+    /// application-level pings — send a WS-protocol ping frame instead
+    /// (auto-pong by tungstenite handles the server side for free).
+    fn build_ping(&self) -> Message {
         match self.channel {
-            PolymarketChannel::User => Some("PING".to_string()),
-            PolymarketChannel::Market => None,
+            PolymarketChannel::User => Message::Text("PING".into()),
+            PolymarketChannel::Market => Message::Ping(Vec::new().into()),
         }
     }
 
-    fn is_pong(&self, text: &str) -> bool {
-        text.trim().eq_ignore_ascii_case("pong")
+    fn is_pong(&self, msg: &Message) -> bool {
+        match msg {
+            Message::Pong(_) => true,
+            Message::Text(text) => text.trim().eq_ignore_ascii_case("pong"),
+            _ => false,
+        }
     }
 
-    fn is_ping(&self, _text: &str) -> bool {
-        false
+    /// Polymarket never sends application-level pings.
+    fn is_ping(&self, msg: &Message) -> bool {
+        matches!(msg, Message::Ping(_))
     }
 }
 
@@ -588,23 +598,22 @@ mod tests {
 
     #[test]
     fn ping_pong_market_channel_silent() {
-        // Market channel: no application-level keepalive — relies on
-        // WS-protocol pings, so `build_ping` returns `None` and the
-        // generic heartbeat code sends a WS `Ping` frame instead.
+        // Market channel: no application-level keepalive — build_ping falls
+        // back to a WS-protocol `Ping` frame.
         let p = parser();
-        assert_eq!(p.build_ping(), None);
+        assert!(matches!(p.build_ping(), Message::Ping(_)));
         // pong recogniser still works for completeness.
-        assert!(p.is_pong("PONG"));
-        assert!(p.is_pong("pong"));
-        assert!(!p.is_ping("PING"));
+        assert!(p.is_pong(&Message::Text("PONG".into())));
+        assert!(p.is_pong(&Message::Text("pong".into())));
+        assert!(!p.is_ping(&Message::Text("PING".into())));
     }
 
     #[test]
     fn ping_pong_user_channel_sends_text_ping() {
         // User channel: must send literal text "PING" every ~50s.
         let p = PolymarketMessageParser::for_user();
-        assert_eq!(p.build_ping(), Some("PING".to_string()));
-        assert!(p.is_pong("PONG"));
-        assert!(p.is_pong("pong"));
+        assert_eq!(p.build_ping(), Message::Text("PING".into()));
+        assert!(p.is_pong(&Message::Text("PONG".into())));
+        assert!(p.is_pong(&Message::Text("pong".into())));
     }
 }

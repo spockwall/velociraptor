@@ -1,7 +1,5 @@
 pub mod configs;
-pub mod connection;
 pub mod exchanges;
-pub mod heartbeat;
 pub mod orderbook;
 pub mod types;
 pub mod utils;

@@ -1,6 +1,8 @@
-use crate::connection::{BasicClientMsgTrait, MsgParserTrait};
 use crate::types::stream::StreamMessage;
 use anyhow::{Result, anyhow};
+use msg::BaseClientMessage;
+use msg::MsgParserTrait;
+use heartbeat::Beating;
 use libs::protocol::ExchangeName;
 use libs::time::{now_ns, parse_ms_to_ns};
 use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
@@ -61,7 +63,9 @@ impl Default for OkxMessageParser {
     }
 }
 
-impl MsgParserTrait<StreamMessage> for OkxMessageParser {
+impl MsgParserTrait for OkxMessageParser {
+    type Msg = StreamMessage;
+
     fn parse_message(&self, text: &str) -> Result<Vec<StreamMessage>> {
         let mut messages = Vec::new();
 
@@ -84,7 +88,7 @@ impl MsgParserTrait<StreamMessage> for OkxMessageParser {
                 "error" => {
                     let error_msg = msg.msg.unwrap_or_else(|| "Unknown OKX error".to_string());
                     error!("OKX error: {error_msg}");
-                    messages.push(StreamMessage::error(error_msg));
+                    messages.push(StreamMessage::Base(BaseClientMessage::Error(error_msg)));
                     return Ok(messages);
                 }
                 "login" => {
@@ -110,11 +114,10 @@ impl MsgParserTrait<StreamMessage> for OkxMessageParser {
 
         Ok(messages)
     }
-
-    fn build_ping(&self) -> Option<String> {
-        Some("ping".to_string())
-    }
 }
+
+/// Text `"ping"`/`"pong"` — exactly the `Beating` defaults.
+impl Beating for OkxMessageParser {}
 
 impl OkxMessageParser {
     fn parse_orderbook_message(&self, msg: &OkxMessage) -> Result<OrderbookUpdate> {

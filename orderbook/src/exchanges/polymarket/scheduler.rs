@@ -24,7 +24,7 @@ use crate::exchanges::polymarket::resolver::{PolymarketLabeledAsset, resolve_one
 use libs::time::now_secs;
 use std::future::Future;
 use std::time::Duration;
-use stream_engine::SystemControl;
+use msg::SystemControl;
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
 

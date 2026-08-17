@@ -1,0 +1,11 @@
+[package]
+name = "msg"
+version = { workspace = true }
+edition = { workspace = true }
+authors = { workspace = true }
+license = { workspace = true }
+description = "Core client-message vocabulary: BasicClientMsgTrait, MsgParserTrait, BaseClientMessage, SystemControl"
+
+[dependencies]
+anyhow = { workspace = true }
+serde = { workspace = true }

@@ -6,7 +6,7 @@
 //! signing key once, and emit the three `KALSHI-ACCESS-*` headers signed over
 //! `GET /trade-api/ws/v2`.
 
-use crate::connection::AuthHeader;
+use crate::AuthHeader;
 use anyhow::Result;
 use libs::credentials::kalshi::KalshiCredentials;
 use libs::endpoints::kalshi::kalshi::ws;

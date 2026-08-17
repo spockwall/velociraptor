@@ -1,10 +1,13 @@
-use crate::connection::{BasicClientMsgTrait, MsgParserTrait};
 use crate::exchanges::coinbase::types::{CoinbaseLevel2Update, CoinbaseMatch, CoinbaseSnapshot};
 use crate::types::stream::StreamMessage;
 use anyhow::Result;
+use msg::BaseClientMessage;
+use msg::MsgParserTrait;
+use heartbeat::Beating;
 use libs::protocol::{ExchangeName, LastTradePrice};
 use libs::time::{now_ns, parse_rfc3339_to_ns};
 use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
+use tokio_tungstenite::tungstenite::Message;
 use tracing::{error, info, warn};
 
 pub struct CoinbaseMessageParser;
@@ -118,7 +121,9 @@ impl Default for CoinbaseMessageParser {
     }
 }
 
-impl MsgParserTrait<StreamMessage> for CoinbaseMessageParser {
+impl MsgParserTrait for CoinbaseMessageParser {
+    type Msg = StreamMessage;
+
     fn parse_message(&self, text: &str) -> Result<Vec<StreamMessage>> {
         let value: serde_json::Value = match serde_json::from_str(text) {
             Ok(value) => value,
@@ -166,19 +171,21 @@ impl MsgParserTrait<StreamMessage> for CoinbaseMessageParser {
                     .unwrap_or("Unknown Coinbase error")
                     .to_string();
                 error!("Coinbase error: {message}");
-                Ok(vec![StreamMessage::error(message)])
+                Ok(vec![StreamMessage::Base(BaseClientMessage::Error(message))])
             }
             Some(_) | None => Ok(vec![]),
         }
     }
+}
 
-    // Coinbase uses protocol-level WebSocket ping/pong frames.
-    fn build_ping(&self) -> Option<String> {
-        None
+/// Coinbase uses protocol-level WebSocket ping/pong frames.
+impl Beating for CoinbaseMessageParser {
+    fn build_ping(&self) -> Message {
+        Message::Ping(Vec::new().into())
     }
 
-    fn is_pong(&self, _text: &str) -> bool {
-        false
+    fn is_pong(&self, msg: &Message) -> bool {
+        matches!(msg, Message::Pong(_))
     }
 }
 

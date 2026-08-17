@@ -1,0 +1,25 @@
+[package]
+name = "connection"
+version = { workspace = true }
+edition = { workspace = true }
+authors = { workspace = true }
+license = { workspace = true }
+description = "Generic exchange WebSocket connection layer: ClientBase reconnect loop, client/parser traits, heartbeat manager"
+
+[dependencies]
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+futures-util = { workspace = true }
+heartbeat = { workspace = true }
+libs = { workspace = true }
+msg = { workspace = true }
+rand = { workspace = true }
+tokio = { workspace = true }
+tokio-tungstenite = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+rsa = { workspace = true }
+# Tests use StreamMessage as a concrete client-message type.
+stream-engine = { workspace = true }

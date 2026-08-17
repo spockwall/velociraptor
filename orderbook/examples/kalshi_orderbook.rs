@@ -32,7 +32,7 @@ use libs::credentials::KalshiCredentials;
 use libs::endpoints::kalshi::kalshi;
 use libs::protocol::{ExchangeName, OrderbookSnapshot};
 use libs::terminal::PolymarketUi;
-use orderbook::connection::ClientConfig;
+use connection::ClientConfig;
 use orderbook::exchanges::kalshi::{
     KalshiSubMsgBuilder, WindowTask, build_event_ticker, current_window_close,
     run_rolling_scheduler,
@@ -41,7 +41,7 @@ use orderbook::{StreamEngine, StreamSystem, StreamSystemConfig};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use stream_engine::SystemControl;
+use msg::SystemControl;
 
 const CONFIG_PATH: &str = "configs/dev/kalshi.yaml";
 const CREDENTIALS_PATH: &str = "credentials/dev/kalshi.yaml";
@@ -130,7 +130,7 @@ async fn spawn_market_task(
                 .with_ticker(&ticker)
                 .build(),
         )
-        .set_api_credentials(creds.api_key, creds.secret, None);
+        .set_credentials(creds.api_key, creds.secret, None);
 
     let mut cfg = StreamSystemConfig::new();
     cfg.with_exchange(conn_cfg);

@@ -36,7 +36,7 @@ use libs::protocol::{LastTradePrice, OrderbookSnapshot};
 use libs::redis_client::{keys::RedisKey, RedisHandle};
 use orderbook::{StreamEngine, StreamEngineBus, StreamEvent};
 use std::collections::HashMap;
-use stream_engine::SystemControl;
+use msg::SystemControl;
 
 /// One label to publish at the boundary.
 ///

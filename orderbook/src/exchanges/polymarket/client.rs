@@ -1,14 +1,14 @@
-use crate::connection::{ClientConfig, ClientTrait, client::ClientBase};
 use crate::exchanges::ExchangeName;
 use crate::exchanges::polymarket::{PolymarketChannel, PolymarketMessageParser};
 use crate::types::stream::StreamMessage;
 use anyhow::Result;
 use async_trait::async_trait;
-use stream_engine::SystemControl;
+use connection::{ClientConfig, ClientExecutable, client::ClientBase};
+use msg::SystemControl;
 use tokio::sync::mpsc::UnboundedSender;
 
 pub struct PolymarketClient {
-    inner: ClientBase<PolymarketMessageParser, StreamMessage>,
+    inner: ClientBase<PolymarketMessageParser>,
 }
 
 impl PolymarketClient {
@@ -42,7 +42,7 @@ impl PolymarketClient {
 }
 
 #[async_trait]
-impl ClientTrait for PolymarketClient {
+impl ClientExecutable for PolymarketClient {
     async fn run(&mut self) -> Result<()> {
         self.inner.run().await
     }

@@ -40,15 +40,17 @@ hex = { workspace = true }
 hmac = { workspace = true }
 lazy_static = "1.4"
 chrono-tz = "0.10"
+connection = { workspace = true }
+heartbeat = { workspace = true }
+msg = { workspace = true }
 orderbook-core = { workspace = true }
 stream-engine = { workspace = true }
-rand = "0.10.0"
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
-tokio-tungstenite = { workspace = true }
 tokio-stream = "0.1"
+tokio-tungstenite = { workspace = true }
 tracing = { workspace = true }
 tracing-appender = { workspace = true }
 tracing-subscriber = { workspace = true }
@@ -56,12 +58,12 @@ url = { workspace = true }
 uuid = { workspace = true }
 sha2 = { workspace = true }
 rsa = { workspace = true }
-libs       = { workspace = true }
-recorder   = { workspace = true }
-reqwest   = { workspace = true }
+libs = { workspace = true }
+recorder = { workspace = true }
+reqwest = { workspace = true }
 rmp-serde = { workspace = true }
-zstd      = { workspace = true }
-redis     = { workspace = true }
+zstd = { workspace = true }
+redis = { workspace = true }
 
 [[bin]]
 name = "price_to_beat_fetcher"

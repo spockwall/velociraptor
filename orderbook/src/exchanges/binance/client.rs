@@ -1,13 +1,13 @@
-use crate::connection::{ClientConfig, ClientTrait, client::ClientBase};
 use crate::exchanges::binance::BinanceMessageParser;
 use crate::types::stream::StreamMessage;
 use anyhow::Result;
 use async_trait::async_trait;
-use stream_engine::SystemControl;
+use connection::{ClientConfig, ClientExecutable, client::ClientBase};
+use msg::SystemControl;
 use tokio::sync::mpsc::UnboundedSender;
 
 pub struct BinanceClient {
-    inner: ClientBase<BinanceMessageParser, StreamMessage>,
+    inner: ClientBase<BinanceMessageParser>,
 }
 
 impl BinanceClient {
@@ -33,7 +33,7 @@ impl BinanceClient {
 }
 
 #[async_trait]
-impl ClientTrait for BinanceClient {
+impl ClientExecutable for BinanceClient {
     async fn run(&mut self) -> Result<()> {
         self.inner.run().await
     }
