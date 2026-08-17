@@ -1,4 +1,7 @@
-use crate::types::endpoints::{binance, coinbase, hyperliquid, kalshi, okx, polymarket};
+use libs::endpoints::{
+    binance::binance, coinbase::coinbase, hyperliquid::hyperliquid, kalshi::kalshi, okx::okx,
+    polymarket::polymarket,
+};
 use libs::protocol::ExchangeName;
 use rand::rngs::SmallRng;
 use rand::{RngExt, SeedableRng};

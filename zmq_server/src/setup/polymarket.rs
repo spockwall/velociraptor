@@ -11,6 +11,7 @@
 
 use libs::configs::PolymarketMarketConfig;
 use libs::credentials::PolymarketCredentials;
+use libs::endpoints::polymarket as poly_endpoints;
 use libs::protocol::{ExchangeName, OrderbookSnapshot};
 use libs::redis_client::{keys::RedisKey, RedisHandle};
 use orderbook::connection::{ClientConfig, ClientTrait, SystemControl};
@@ -19,7 +20,6 @@ use orderbook::exchanges::polymarket::{
     PolymarketLabeledAsset, PolymarketSubMsgBuilder, PolymarketUserSubMsgBuilder,
     WindowTask as PolymarketWindowTask,
 };
-use orderbook::types::endpoints::polymarket as poly_endpoints;
 use orderbook::types::stream::StreamMessage;
 use orderbook::{
     PolymarketClient, StreamEngine, StreamEngineBus, StreamSystem, StreamSystemConfig,
@@ -349,7 +349,7 @@ async fn run_user_channel_once(
         .build();
 
     let cfg = ClientConfig::new(ExchangeName::Polymarket)
-        .set_ws_url(poly_endpoints::ws::USER_STREAM)
+        .set_ws_url(poly_endpoints::polymarket::ws::USER_STREAM)
         .set_subscription_message(sub_json)
         .set_api_credentials(
             creds.api_key.clone(),

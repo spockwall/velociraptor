@@ -24,12 +24,12 @@
 use anyhow::Result;
 use libs::configs::PolymarketFileConfig;
 use libs::credentials::PolymarketCredentials;
+use libs::endpoints::polymarket::polymarket;
 use libs::protocol::{ExchangeName, UserEvent};
 use orderbook::connection::{ClientConfig, ClientTrait, SystemControl};
 use orderbook::exchanges::polymarket::{
     WindowTask, build_client, fetch_condition_id, run_rolling_scheduler,
 };
-use orderbook::types::endpoints::polymarket;
 use orderbook::types::stream::StreamMessage;
 use orderbook::{PolymarketClient, PolymarketSubMsgBuilder};
 use tokio::sync::mpsc;
