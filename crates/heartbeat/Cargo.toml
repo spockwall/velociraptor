@@ -1,0 +1,12 @@
+[package]
+name = "heartbeat"
+version = { workspace = true }
+edition = { workspace = true }
+authors = { workspace = true }
+license = { workspace = true }
+description = "Transport-agnostic connection-health heartbeat: ping/pong bookkeeping, health state, connection metrics"
+
+[dependencies]
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tokio-tungstenite = { workspace = true }
