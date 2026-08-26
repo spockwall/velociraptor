@@ -1,0 +1,12 @@
+[package]
+name = "logging"
+version = { workspace = true }
+edition = { workspace = true }
+authors = { workspace = true }
+license = { workspace = true }
+description = "Shared tracing setup: daily-rotating file appenders + stdout"
+
+[dependencies]
+tracing = { workspace = true }
+tracing-appender = { workspace = true }
+tracing-subscriber = { workspace = true }

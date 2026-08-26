@@ -1,0 +1,10 @@
+[package]
+name = "clock"
+version = { workspace = true }
+edition = { workspace = true }
+authors = { workspace = true }
+license = { workspace = true }
+description = "Time helpers (now_ns and friends)"
+
+[dependencies]
+chrono = { workspace = true }

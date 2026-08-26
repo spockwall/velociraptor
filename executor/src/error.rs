@@ -1,6 +1,6 @@
-//! Error mapping: `reqwest::Error` and HTTP statuses → `libs::protocol::orders::OrderError`.
+//! Error mapping: `reqwest::Error` and HTTP statuses → `protocol::orders::OrderError`.
 
-use libs::protocol::orders::OrderError;
+use protocol::orders::OrderError;
 
 /// Map a `reqwest::Error` (transport failure before we got a status code) into the
 /// typed wire error.

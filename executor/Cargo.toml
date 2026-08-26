@@ -24,7 +24,12 @@ hex = { workspace = true }
 # `k256` stays only because we spell the concrete signer type
 # `LocalSigner<k256::ecdsa::SigningKey>` in `polymarket.rs`.
 k256 = { workspace = true }
-libs = { workspace = true }
+configs = { workspace = true }
+credentials = { workspace = true }
+endpoints = { workspace = true }
+logging = { workspace = true }
+protocol = { workspace = true }
+redis-client = { workspace = true }
 lru = { workspace = true }
 polymarket_client_sdk_v2 = { version = "0.6.0-canary.1", features = ["clob", "gamma"] }
 prometheus = { workspace = true }
@@ -33,7 +38,7 @@ reqwest = { workspace = true }
 rmp-serde = { workspace = true }
 # `rsa` is named directly only to spell the Kalshi signer type
 # `rsa::pss::SigningKey<rsa::sha2::Sha256>` as a field in `rest/kalshi.rs`
-# (the signing itself lives in `libs::credentials::kalshi`).
+# (the signing itself lives in `credentials::kalshi`).
 rsa = { workspace = true }
 secrecy = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

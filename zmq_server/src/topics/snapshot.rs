@@ -9,7 +9,7 @@
 //! Done — the server dispatch loop needs no changes.
 
 use super::Topic;
-use libs::protocol::OrderbookSnapshot;
+use protocol::OrderbookSnapshot;
 use tracing::warn;
 
 // ── Snapshot ──────────────────────────────────────────────────────────────────
@@ -64,7 +64,7 @@ impl Topic for RollingSnapshotTopic<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use libs::protocol::ExchangeName;
+    use protocol::ExchangeName;
 
     fn snap() -> OrderbookSnapshot {
         OrderbookSnapshot {
@@ -73,7 +73,7 @@ mod tests {
             full_slug: None,
             sequence: 42,
             ex_timestamp: 0,
-            recv_timestamp: libs::time::now_ns(),
+            recv_timestamp: clock::now_ns(),
             best_bid: Some((30000.0, 1.5)),
             best_ask: Some((30001.0, 2.0)),
             spread: Some(1.0),

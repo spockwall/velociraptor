@@ -96,9 +96,8 @@ pub(crate) async fn fetch_spot(
         .json()
         .await
         .map_err(|e| ApiError::Decode(format!("{source} json: {e}")))?;
-    parse(&body).ok_or_else(|| {
-        ApiError::Decode(format!("{source}: could not parse price from response"))
-    })
+    parse(&body)
+        .ok_or_else(|| ApiError::Decode(format!("{source}: could not parse price from response")))
 }
 
 /// On-demand spot price proxy. Always fetches fresh from upstream — used as a

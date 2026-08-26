@@ -1,11 +1,11 @@
 use crate::types::stream::StreamMessage;
 use anyhow::{Result, anyhow};
+use clock::{TimestampParser, now_ns};
+use heartbeat::Beating;
 use msg::BaseClientMessage;
 use msg::MsgParserTrait;
-use heartbeat::Beating;
-use libs::protocol::ExchangeName;
-use libs::time::{now_ns, parse_ms_to_ns};
 use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
+use protocol::ExchangeName;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tracing::{error, info, warn};
@@ -144,7 +144,7 @@ impl OkxMessageParser {
             .unwrap_or_else(|| "UNKNOWN".to_string());
 
         // OKX sends a server timestamp (`ts`, Unix ms string) on the book.
-        let ex_timestamp = parse_ms_to_ns(&orderbook_data.ts);
+        let ex_timestamp = TimestampParser::parse_ms(&orderbook_data.ts);
         let recv_timestamp = now_ns();
         let mut orders = Vec::new();
 

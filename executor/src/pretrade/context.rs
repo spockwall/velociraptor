@@ -1,6 +1,6 @@
-use libs::configs::PretradeLimits;
-use libs::protocol::orders::PlaceOne;
-use libs::protocol::ExchangeName;
+use configs::PretradeLimits;
+use protocol::orders::PlaceOne;
+use protocol::ExchangeName;
 
 /// Everything a rule needs to make a decision about one order.
 /// Module-private outside `pretrade/`: only the runner constructs one.

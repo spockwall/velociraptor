@@ -1002,9 +1002,14 @@ dependencies = [
  "axum",
  "chrono",
  "clap",
+ "clock",
+ "configs",
+ "credentials",
  "dotenvy",
- "libs",
+ "logging",
+ "protocol",
  "redis",
+ "redis-client",
  "reqwest 0.12.28",
  "rmp-serde",
  "serde",
@@ -1376,6 +1381,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c8d4a3bb8b1e0c1050499d1815f5ab16d04f0959b233085fb31653fbfc9d98f9"
 
 [[package]]
+name = "clock"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+]
+
+[[package]]
 name = "cmake"
 version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1405,15 +1417,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "configs"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_yaml",
+]
+
+[[package]]
 name = "connection"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "credentials",
+ "endpoints",
  "futures-util",
  "heartbeat",
- "libs",
  "msg",
+ "protocol",
  "rand 0.10.1",
  "rsa",
  "stream-engine",
@@ -1473,6 +1496,10 @@ name = "constant_time_eq"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d52eff69cd5e647efe296129160853a42795992097e8af39800e1060caeea9b"
+
+[[package]]
+name = "constants"
+version = "0.1.0"
 
 [[package]]
 name = "convert_case"
@@ -1541,6 +1568,19 @@ name = "crc-catalog"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
+
+[[package]]
+name = "credentials"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "chrono",
+ "rsa",
+ "serde",
+ "serde_yaml",
+ "sha2 0.11.0",
+]
 
 [[package]]
 name = "crossbeam"
@@ -1948,6 +1988,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "endpoints"
+version = "0.1.0"
+
+[[package]]
 name = "enum-ordinalize"
 version = "4.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1993,16 +2037,21 @@ dependencies = [
  "blake3",
  "chrono",
  "clap",
+ "configs",
+ "credentials",
  "csv",
  "dashmap",
+ "endpoints",
  "governor",
  "hex",
  "k256",
- "libs",
+ "logging",
  "lru 0.18.0",
  "polymarket_client_sdk_v2",
  "prometheus",
+ "protocol",
  "redis",
+ "redis-client",
  "reqwest 0.12.28",
  "rmp-serde",
  "rsa",
@@ -2947,26 +2996,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
-name = "libs"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "chrono",
- "crossterm",
- "redis",
- "rmp-serde",
- "rsa",
- "serde",
- "serde_json",
- "serde_yaml",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "zstd",
-]
-
-[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2998,6 +3027,15 @@ name = "log"
 version = "0.4.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5e5032e24019045c762d3c0f28f5b6b8bbf38563a65908389bf7978758920897"
+
+[[package]]
+name = "logging"
+version = "0.1.0"
+dependencies = [
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+]
 
 [[package]]
 name = "lru"
@@ -3322,19 +3360,24 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "clap",
+ "clock",
+ "configs",
  "connection",
+ "credentials",
  "ctrlc",
  "dashmap",
  "dotenvy",
+ "endpoints",
  "futures",
  "futures-util",
  "heartbeat",
  "hex",
  "hmac",
  "lazy_static",
- "libs",
+ "logging",
  "msg",
  "orderbook-core",
+ "protocol",
  "recorder",
  "redis",
  "reqwest 0.12.28",
@@ -3345,6 +3388,7 @@ dependencies = [
  "sha2 0.11.0",
  "stream-engine",
  "tempfile",
+ "terminal",
  "thiserror 2.0.18",
  "tokio",
  "tokio-stream",
@@ -3361,8 +3405,9 @@ dependencies = [
 name = "orderbook-core"
 version = "0.1.0"
 dependencies = [
- "libs",
+ "clock",
  "ordered-float",
+ "protocol",
  "serde",
  "tracing",
 ]
@@ -3757,6 +3802,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "protocol"
+version = "0.1.0"
+dependencies = [
+ "rmp-serde",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ptr_meta"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4012,8 +4066,9 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "clock",
  "csv",
- "libs",
+ "protocol",
  "rmp-serde",
  "serde",
  "serde_json",
@@ -4044,6 +4099,18 @@ dependencies = [
  "tokio",
  "tokio-util",
  "url",
+]
+
+[[package]]
+name = "redis-client"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "constants",
+ "redis",
+ "serde",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]
@@ -4996,9 +5063,9 @@ name = "stream-engine"
 version = "0.1.0"
 dependencies = [
  "dashmap",
- "libs",
  "msg",
  "orderbook-core",
+ "protocol",
  "serde",
  "tokio",
  "tracing",
@@ -5174,6 +5241,13 @@ dependencies = [
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "terminal"
+version = "0.1.0"
+dependencies = [
+ "crossterm",
 ]
 
 [[package]]
@@ -6521,14 +6595,21 @@ dependencies = [
  "anyhow",
  "chrono",
  "clap",
+ "clock",
+ "configs",
  "connection",
+ "constants",
+ "credentials",
  "dashmap",
  "dotenvy",
+ "endpoints",
  "futures-util",
- "libs",
+ "logging",
  "msg",
  "orderbook",
+ "protocol",
  "recorder",
+ "redis-client",
  "rmp-serde",
  "serde",
  "serde_json",

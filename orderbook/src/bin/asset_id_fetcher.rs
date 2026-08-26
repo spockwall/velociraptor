@@ -24,19 +24,18 @@
 //! ticker, not a yes/no token pair, so there's nothing analogous to record.
 //!
 //! Run:
-//!   cargo run --bin asset_id_fetcher --release -- --config configs/dev/recorder.yaml or configs/prod/recorder.yaml 
-
-use std::collections::HashSet;
-use std::path::PathBuf;
-use std::time::Duration;
+//!   cargo run --bin asset_id_fetcher --release -- --config configs/dev/recorder.yaml or configs/prod/recorder.yaml
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use clap::Parser;
-use libs::configs::Config;
+use configs::Config;
 use recorder::CsvArchive;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::time::Duration;
 use tracing::{debug, error, info, warn};
 
 const DEFAULT_SEED_FROM: &str = "2026-04-10T00:00:00Z";

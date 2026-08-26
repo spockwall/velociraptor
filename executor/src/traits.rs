@@ -22,7 +22,7 @@
 //! need to change.
 
 use async_trait::async_trait;
-use libs::protocol::orders::{OrderRequest, OrderResponse, OrderResult, OrderError};
+use protocol::orders::{OrderError, OrderRequest, OrderResponse, OrderResult};
 
 #[async_trait]
 pub trait Audit: Send + Sync {

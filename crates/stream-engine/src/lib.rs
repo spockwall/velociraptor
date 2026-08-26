@@ -9,9 +9,9 @@ pub mod utils;
 pub use engine::{StreamEngine, StreamEngineBus, StreamEngineHandle};
 pub use hooks::HookRegistry;
 
-use libs::protocol::{LastTradePrice, OrderbookSnapshot, UserEvent};
 use msg::BaseClientMessage;
 use orderbook_core::OrderbookUpdate;
+use protocol::{LastTradePrice, OrderbookSnapshot, UserEvent};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
@@ -65,4 +65,3 @@ impl From<BaseClientMessage> for StreamMessage {
         Self::Base(base)
     }
 }
-

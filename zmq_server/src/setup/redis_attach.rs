@@ -8,14 +8,12 @@
 //! one stale Redis entry per rolled-off window. Rolling markets write Redis
 //! from their own per-window forward hooks (see [`super::rolling`]) keyed by
 //! the stable `base_slug` / `series` instead.
-
-use crate::topics::bba::BbaPayload;
-use libs::protocol::{LastTradePrice, OrderbookSnapshot, UserEvent};
-use libs::redis_client::{
+use orderbook::StreamEngine;
+use protocol::{Bba, LastTradePrice, OrderbookSnapshot, UserEvent};
+use redis_client::{
     keys::{Events, RedisKey},
     RedisHandle,
 };
-use orderbook::StreamEngine;
 use tracing::info;
 
 /// Register engine hooks that write market and account state to Redis.
@@ -59,7 +57,7 @@ pub fn attach_redis(
             }
 
             // Latest BBA (overwrite) — reuse BbaPayload from topics::bba
-            if let Ok(bba_bytes) = rmp_serde::to_vec_named(&BbaPayload::from(snap)) {
+            if let Ok(bba_bytes) = rmp_serde::to_vec_named(&Bba::from(snap)) {
                 let h2 = h.clone();
                 let ex2 = exchange.clone();
                 let sym2 = symbol.clone();

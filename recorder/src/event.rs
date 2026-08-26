@@ -1,6 +1,6 @@
-pub use libs::protocol::LastTradePrice;
-pub use libs::protocol::OrderbookSnapshot;
-pub use libs::protocol::UserEvent;
+pub use protocol::LastTradePrice;
+pub use protocol::OrderbookSnapshot;
+pub use protocol::UserEvent;
 
 /// Recorder's own event type.
 ///

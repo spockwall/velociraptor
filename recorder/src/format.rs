@@ -10,7 +10,7 @@
 //!   serialize as empty cells where they don't apply.
 
 use crate::event::{LastTradePrice, OrderbookSnapshot, UserEvent};
-use libs::protocol::TradeId;
+use protocol::TradeId;
 use serde::Serialize;
 
 // ── Snapshots ────────────────────────────────────────────────────────────────
@@ -200,7 +200,7 @@ impl UserEventRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use libs::protocol::{ExchangeName, TradeId};
+    use protocol::{ExchangeName, TradeId};
 
     #[test]
     fn preserves_string_public_trade_ids() {

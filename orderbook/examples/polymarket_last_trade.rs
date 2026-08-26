@@ -15,15 +15,15 @@
 //! ```
 
 use anyhow::Result;
-use libs::configs::{PolymarketFileConfig, PolymarketMarketConfig};
-use libs::protocol::{ExchangeName, LastTradePrice};
-use orderbook::PolymarketClient;
+use configs::{PolymarketFileConfig, PolymarketMarketConfig};
 use connection::{ClientConfig, ClientExecutable};
+use msg::SystemControl;
+use orderbook::PolymarketClient;
 use orderbook::exchanges::polymarket::{
     PolymarketSubMsgBuilder, WindowTask, resolve_assets_with_labels, run_rolling_scheduler,
 };
 use orderbook::types::stream::StreamMessage;
-use msg::SystemControl;
+use protocol::{ExchangeName, LastTradePrice};
 use tokio::sync::mpsc;
 
 const CONFIG_PATH: &str = "configs/dev/polymarket.yaml";

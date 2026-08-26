@@ -9,15 +9,15 @@
 //! `test_tokens_by_slug`) run on plain `cargo test`.
 //!
 //! Credentials: read entirely from `credentials/dev/polymarket.yaml` via
-//! `libs::credentials::PolymarketCredentials::load()`. The yaml's
+//! `credentials::PolymarketCredentials::load()`. The yaml's
 //! `eth_priv_key` is required for the SDK's `authenticate()` step.
 
+use credentials::polymarket::PolymarketCredentials;
+use endpoints::polymarket::polymarket as poly_ep;
+use endpoints::polymarket::polymarket::gamma;
 use executor::rest::polymarket::PolymarketRestClient;
 use executor::rest::RestOrderClient;
-use libs::credentials::polymarket::PolymarketCredentials;
-use libs::endpoints::polymarket::polymarket as poly_ep;
-use libs::endpoints::polymarket::polymarket::gamma;
-use libs::protocol::orders::{OrderKind, PlaceOne, Side, Tif};
+use protocol::orders::{OrderKind, PlaceOne, Side, Tif};
 
 /// Workspace-relative path to `credentials/dev/polymarket.yaml`.
 fn creds_path() -> std::path::PathBuf {

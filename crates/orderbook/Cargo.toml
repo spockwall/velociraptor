@@ -7,9 +7,8 @@ license = { workspace = true }
 description = "Standalone limit-orderbook: the Orderbook/PriceLevel structs and the core update types they consume"
 
 [dependencies]
-# Default features only (protocol + time) — keeps the core crate free of
-# redis/logging pulled in by the workspace-level `libs` dependency.
-libs = { workspace = true }
+clock = { workspace = true }
+protocol = { workspace = true }
 ordered-float = { workspace = true }
 serde = { workspace = true }
 tracing = { workspace = true }

@@ -19,10 +19,9 @@
 //! dispatch, registry, metrics) live on `Executor`. This module is just
 //! plumbing.
 
+use protocol::ExchangeName;
 use std::collections::HashMap;
 use std::sync::Arc;
-
-use libs::protocol::ExchangeName;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 

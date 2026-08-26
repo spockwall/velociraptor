@@ -260,7 +260,8 @@ pub(crate) async fn get_pnl(
         Some("1h") => "1h",
         _ => "1d",
     };
-    let url = format!("{PNL_API}/user-pnl?user_address={w}&interval={interval}&fidelity={fidelity}");
+    let url =
+        format!("{PNL_API}/user-pnl?user_address={w}&interval={interval}&fidelity={fidelity}");
     Ok(Json(fetch_json(&s.gamma, &url, "pnl").await?))
 }
 

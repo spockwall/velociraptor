@@ -5,13 +5,12 @@
 //! operational signal. The control thread can still trigger a swap via the
 //! `ControlCallbacks::reload_risk` hook on `Executor`.
 
+use configs::RiskConfig;
+use dashmap::DashMap;
+use protocol::ExchangeName;
 use std::collections::VecDeque;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
-
-use dashmap::DashMap;
-use libs::configs::RiskConfig;
-use libs::protocol::ExchangeName;
 
 /// Rolling window for the per-(exchange,symbol) placement rate limit.
 const RATE_WINDOW: Duration = Duration::from_secs(60);

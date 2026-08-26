@@ -18,16 +18,15 @@
 //! In-memory only, soft-capped. On capacity overflow the oldest insert
 //! is evicted (FIFO). TTL expiry is checked lazily on `lookup_idem`.
 
-use std::collections::{HashSet, VecDeque};
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
-
 use dashmap::DashMap;
-use libs::protocol::orders::{
+use protocol::orders::{
     OrderAck, OrderAction, OrderError, OrderRequest, OrderResponse, OrderResult, OrderStatus,
     PlaceOne,
 };
-use libs::protocol::ExchangeName;
+use protocol::ExchangeName;
+use std::collections::{HashSet, VecDeque};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 const DEFAULT_CAP: usize = 10_000;
 pub const PLACE_TTL: Duration = Duration::from_secs(60);
@@ -265,7 +264,7 @@ fn _anchor(_p: &PlaceOne, _a: &OrderAck) {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use libs::protocol::orders::{OrderAck, OrderKind, OrderResult, Side, Tif};
+    use protocol::orders::{OrderAck, OrderKind, OrderResult, Side, Tif};
 
     fn place(client_oid: &str, symbol: &str) -> OrderRequest {
         OrderRequest {

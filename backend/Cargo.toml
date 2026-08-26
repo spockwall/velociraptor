@@ -11,7 +11,12 @@ axum = { workspace = true }
 chrono = { workspace = true }
 clap = { version = "4.5.27", features = ["derive", "env"] }
 dotenvy = "0.15.7"
-libs = { workspace = true }
+clock = { workspace = true }
+configs = { workspace = true }
+credentials = { workspace = true }
+logging = { workspace = true }
+protocol = { workspace = true }
+redis-client = { workspace = true }
 redis = { workspace = true }
 reqwest = { workspace = true }
 rmp-serde = { workspace = true }

@@ -3,7 +3,7 @@
 use crate::protocol::{Action, SubscriptionKey, SubscriptionRequest, SubscriptionType};
 use crate::topics::Topic;
 use crate::topics::{bba::BbaTopic, snapshot::SnapshotTopic};
-use libs::protocol::OrderbookSnapshot;
+use protocol::OrderbookSnapshot;
 use std::collections::HashMap;
 use tracing::{error, info, warn};
 

@@ -1,0 +1,10 @@
+[package]
+name = "terminal"
+version = { workspace = true }
+edition = { workspace = true }
+authors = { workspace = true }
+license = { workspace = true }
+description = "Terminal orderbook visualizer (crossterm TUI)"
+
+[dependencies]
+crossterm = { workspace = true }

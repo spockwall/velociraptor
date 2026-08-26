@@ -1,6 +1,6 @@
 use crate::{GenericOrder, OrderSide, OrderbookAction, OrderbookUpdate};
-use libs::protocol::ExchangeName;
 use ordered_float::OrderedFloat;
+use protocol::ExchangeName;
 use std::collections::BTreeMap;
 use tracing::{debug, warn};
 
@@ -36,7 +36,7 @@ impl Orderbook {
             symbol,
             exchange: exchange.clone(),
             last_ex_timestamp: 0,
-            last_recv_timestamp: libs::time::now_ns(),
+            last_recv_timestamp: clock::now_ns(),
             sequence: 0,
             bid_levels: BTreeMap::new(),
             ask_levels: BTreeMap::new(),

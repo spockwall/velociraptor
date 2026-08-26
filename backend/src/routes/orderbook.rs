@@ -7,10 +7,8 @@ use axum::{
     extract::{Path, Query, State},
     response::Json,
 };
-use libs::{
-    protocol::{BbaPayload, LastTradePrice, OrderbookSnapshot},
-    redis_client::keys::RedisKey,
-};
+use protocol::{Bba, LastTradePrice, OrderbookSnapshot};
+use redis_client::keys::RedisKey;
 use serde::Deserialize;
 
 use crate::error::ApiError;
@@ -48,14 +46,14 @@ pub(crate) async fn get_orderbook(
 pub(crate) async fn get_bba(
     State(s): State<Arc<AppState>>,
     Path((exchange, symbol)): Path<(String, String)>,
-) -> Result<Json<BbaPayload>, ApiError> {
+) -> Result<Json<Bba>, ApiError> {
     let key = RedisKey::bba(&exchange, &symbol);
     let bytes = s
         .redis
         .get_raw(&key)
         .await
         .ok_or_else(|| ApiError::NotFound(format!("no BBA for {exchange}:{symbol}")))?;
-    let bba: BbaPayload = rmp_serde::from_slice(&bytes)
+    let bba: Bba = rmp_serde::from_slice(&bytes)
         .map_err(|e| ApiError::Decode(format!("decode error: {e}")))?;
     Ok(Json(bba))
 }

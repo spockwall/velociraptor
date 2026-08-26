@@ -12,10 +12,9 @@
 //!   Open → (timer expires) → HalfOpen (allow 1 probe)
 //!   HalfOpen → success → Closed; failure → Open with doubled timeout.
 
+use protocol::orders::OrderError;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-
-use libs::protocol::orders::OrderError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -155,10 +154,9 @@ impl CircuitBreaker {
 pub fn is_circuit_failure(err: &OrderError) -> bool {
     match err {
         OrderError::Network { message } if message.starts_with("connect:") => true,
-        OrderError::ExchangeRejected { code, .. } => code
-            .as_deref()
-            .map(|c| c.starts_with('5'))
-            .unwrap_or(false),
+        OrderError::ExchangeRejected { code, .. } => {
+            code.as_deref().map(|c| c.starts_with('5')).unwrap_or(false)
+        }
         _ => false,
     }
 }

@@ -11,7 +11,9 @@ anyhow = { workspace = true }
 async-trait = { workspace = true }
 futures-util = { workspace = true }
 heartbeat = { workspace = true }
-libs = { workspace = true }
+credentials = { workspace = true }
+endpoints = { workspace = true }
+protocol = { workspace = true }
 msg = { workspace = true }
 rand = { workspace = true }
 tokio = { workspace = true }

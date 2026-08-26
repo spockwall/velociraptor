@@ -3,11 +3,11 @@
 //! Kinds: `fill | order_update | balance | position`.
 //!
 //! # Adding a new user-event kind
-//! Add a variant to `UserEvent` in `libs::protocol` and a new match arm in
+//! Add a variant to `UserEvent` in `protocol` and a new match arm in
 //! `UserEventTopic::topic()`. The server dispatch loop needs no changes.
 
 use super::Topic;
-use libs::protocol::UserEvent;
+use protocol::UserEvent;
 use tracing::warn;
 
 /// ZMQ PUB frame for a single `UserEvent`.
@@ -37,7 +37,7 @@ impl Topic for UserEventTopic<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use libs::protocol::{Side, UserEvent};
+    use protocol::{Side, UserEvent};
 
     fn fill() -> UserEvent {
         UserEvent::Fill {

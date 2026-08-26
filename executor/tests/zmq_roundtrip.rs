@@ -16,11 +16,11 @@ use executor::gateway::{ClientMap, Gateway, GatewayConfig};
 use executor::ops::{AuditSink, Metrics};
 use executor::rest::RestOrderClient;
 use executor::{Executor, ExecutorBuild};
-use libs::protocol::orders::{
+use protocol::orders::{
     HeartbeatAck, OrderAck, OrderAction, OrderError, OrderKind, OrderRequest, OrderResponse,
     OrderResult, OrderStatus, PlaceOne, Side, Tif,
 };
-use libs::protocol::ExchangeName;
+use protocol::ExchangeName;
 use tempfile::tempdir;
 
 struct StubClient {

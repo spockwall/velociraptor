@@ -2,15 +2,15 @@
 //!
 //! Reads the capped Redis lists `events:fills` and `events:orders` populated
 //! by `zmq_server::setup::attach_redis`. Each list entry is a msgpack-named-map
-//! of a `libs::protocol::UserEvent` variant; we decode and re-serialize as JSON
+//! of a `protocol::UserEvent` variant; we decode and re-serialize as JSON
 //! so the frontend can consume it without a msgpack decoder.
 
 use std::sync::Arc;
 
 use axum::extract::{Query, State};
 use axum::response::Json;
-use libs::protocol::UserEvent;
-use libs::redis_client::keys::Events;
+use protocol::UserEvent;
+use redis_client::keys::Events;
 use serde::Deserialize;
 
 use crate::error::ApiError;

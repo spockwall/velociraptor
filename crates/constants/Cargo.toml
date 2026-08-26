@@ -1,0 +1,10 @@
+[package]
+name = "constants"
+version = { workspace = true }
+edition = { workspace = true }
+authors = { workspace = true }
+license = { workspace = true }
+description = "System-wide constants: ZMQ socket paths, timeouts, Redis channels"
+
+[dependencies]
+

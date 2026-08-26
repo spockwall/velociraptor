@@ -1,5 +1,5 @@
-use serde::{Deserialize, Serialize};
 use msg::BaseClientMessage;
+use serde::{Deserialize, Serialize};
 
 /// A single `[price_dollars, contract_count_fp]` level from Kalshi's orderbook.
 /// Both are decimal strings (e.g. `["0.0800", "300.00"]`).

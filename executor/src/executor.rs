@@ -15,18 +15,6 @@
 //! Pretrade is the **only** subsystem that can reject on risk grounds.
 //! Everything else around dispatch is state-maintenance.
 
-use std::collections::HashSet;
-use std::path::PathBuf;
-use std::sync::Arc;
-
-use async_trait::async_trait;
-use libs::protocol::orders::{
-    OrderAction, OrderError, OrderRequest, OrderResponse, OrderResult, OrderStatus,
-};
-use libs::protocol::ExchangeName;
-use libs::redis_client::RedisHandle;
-use tracing::warn;
-
 use crate::control::{ControlCallbacks, ControlState, ShutdownState};
 use crate::gateway::ClientMap;
 use crate::ops::{AuditSink, Metrics};
@@ -34,6 +22,16 @@ use crate::pretrade::{PretradeEngine, PretradeState};
 use crate::registry::OrderRegistry;
 use crate::rest::RestOrderClient;
 use crate::traits::{Audit, Dispatch, Gated, Idempotent, Meter, Registry, Risk};
+use async_trait::async_trait;
+use protocol::orders::{
+    OrderAction, OrderError, OrderRequest, OrderResponse, OrderResult, OrderStatus,
+};
+use protocol::ExchangeName;
+use redis_client::RedisHandle;
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tracing::warn;
 
 /// Everything the executor needs at construction time.
 pub struct ExecutorBuild {
@@ -97,7 +95,7 @@ impl Executor {
     /// startup that's the default = gating disabled), matching prior behavior.
     pub fn load_risk_config(&self) {
         let path_str = self.risk_config_path.to_string_lossy().to_string();
-        match libs::configs::load_yaml::<libs::configs::RiskConfig, _>(&path_str) {
+        match configs::load_yaml::<configs::RiskConfig, _>(&path_str) {
             Ok(risk) => {
                 let enabled = risk.enabled;
                 self.pretrade_state.swap(risk);

@@ -9,12 +9,11 @@
 //!   3. Surface mismatches as `Synthetic { op: "reconcile_*" }` audit
 //!      events. The executor never auto-cancels — the operator decides.
 
+use protocol::orders::OrderAck;
+use protocol::ExchangeName;
+use serde_json::json;
 use std::collections::HashSet;
 use std::sync::Arc;
-
-use libs::protocol::orders::OrderAck;
-use libs::protocol::ExchangeName;
-use serde_json::json;
 use tracing::{info, warn};
 
 use crate::ops::AuditSink;
@@ -87,7 +86,7 @@ pub async fn reconcile_one(
 mod tests {
     use super::*;
     use async_trait::async_trait;
-    use libs::protocol::orders::{HeartbeatAck, OrderError, OrderStatus, PlaceOne};
+    use protocol::orders::{HeartbeatAck, OrderError, OrderStatus, PlaceOne};
     use tempfile::tempdir;
 
     struct MockClient {
@@ -147,7 +146,7 @@ mod tests {
     #[tokio::test]
     async fn reports_unknown_and_lost() {
         use crate::registry::{IdemKind, OrderEntry};
-        use libs::protocol::orders::OrderResponse;
+        use protocol::orders::OrderResponse;
         use std::time::{Duration, Instant};
 
         let dir = tempdir().unwrap();

@@ -18,18 +18,18 @@
 //! ```
 
 use anyhow::Result;
-use libs::configs::{PolymarketFileConfig, PolymarketMarketConfig};
-use libs::protocol::{ExchangeName, OrderbookSnapshot};
-use libs::terminal::PolymarketUi;
+use configs::{PolymarketFileConfig, PolymarketMarketConfig};
 use connection::ClientConfig;
+use msg::SystemControl;
 use orderbook::exchanges::polymarket::{
     PolymarketSubMsgBuilder, WindowTask, resolve_assets_with_labels, run_rolling_scheduler,
 };
 use orderbook::{StreamEngine, StreamSystem, StreamSystemConfig};
+use protocol::{ExchangeName, OrderbookSnapshot};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use msg::SystemControl;
+use terminal::PolymarketUi;
 
 const CONFIG_PATH: &str = "configs/dev/polymarket.yaml";
 

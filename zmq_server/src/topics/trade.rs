@@ -1,5 +1,5 @@
 use super::Topic;
-use libs::protocol::LastTradePrice;
+use protocol::LastTradePrice;
 use tracing::error;
 
 /// ZMQ topic for a public last-trade-price event.

@@ -3,8 +3,8 @@
 use anyhow::Result;
 use connection::{AuthHeader, ClientBase, ClientConfig};
 use heartbeat::Beating;
-use libs::protocol::ExchangeName;
 use msg::{MsgParserTrait, SystemControl};
+use protocol::ExchangeName;
 use rsa::pkcs8::{EncodePrivateKey, LineEnding};
 use rsa::rand_core::OsRng;
 use rsa::RsaPrivateKey;

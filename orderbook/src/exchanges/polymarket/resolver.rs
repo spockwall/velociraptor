@@ -15,8 +15,8 @@
 //! the index→`is_up` mapping (Polymarket Gamma returns
 //! `["Yes", "No"]`, in that order) lives in exactly one place.
 
-use libs::configs::PolymarketMarketConfig;
-use libs::time::now_secs;
+use clock::now_secs;
+use configs::PolymarketMarketConfig;
 use tracing::{info, warn};
 
 const GAMMA_BASE: &str = "https://gamma-api.polymarket.com/markets/slug";

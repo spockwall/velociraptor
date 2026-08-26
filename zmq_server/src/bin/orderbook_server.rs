@@ -15,11 +15,10 @@
 
 use anyhow::Result;
 use clap::Parser;
-use libs;
-use libs::configs::Config;
-use libs::logging::init_logging;
-use orderbook::StreamEngine;
+use configs::Config;
+use logging::init_logging;
 use msg::SystemControl;
+use orderbook::StreamEngine;
 use tracing::error;
 use zmq_server::setup::{
     add_binance, add_binance_spot, add_coinbase, add_hyperliquid, add_okx, attach_recorder,
@@ -103,11 +102,9 @@ async fn run(cfg: Config, args: &Args) -> Result<()> {
 
     let mut engine = StreamEngine::new(1024, cfg.storage.depth);
 
-    let mut redis_handle: Option<libs::redis_client::RedisHandle> = None;
+    let mut redis_handle: Option<redis_client::RedisHandle> = None;
     if cfg.redis.enabled {
-        match libs::redis_client::RedisHandle::connect(&cfg.redis.url, cfg.redis.event_list_cap)
-            .await
-        {
+        match redis_client::RedisHandle::connect(&cfg.redis.url, cfg.redis.event_list_cap).await {
             Ok(handle) => {
                 attach_redis(
                     &mut engine,
@@ -158,7 +155,7 @@ async fn run(cfg: Config, args: &Args) -> Result<()> {
     // Polymarket user channel — single persistent WS, account-scoped (no
     // condition-id filter), forwards UserEvents onto the main engine bus so
     // the ZmqServer user PUB publishes them as `user.polymarket.{kind}`.
-    let _pm_user = libs::credentials::PolymarketCredentials::try_load(&args.polymarket_credentials)
+    let _pm_user = credentials::PolymarketCredentials::try_load(&args.polymarket_credentials)
         .and_then(|c| spawn_polymarket_user_channel(c, system.message_sender()));
     if _pm_user.is_none() {
         tracing::info!(
@@ -181,7 +178,7 @@ async fn run(cfg: Config, args: &Args) -> Result<()> {
     // `user_orders` + `fill` channels (account-wide), forwards UserEvents onto
     // the main engine bus so they publish as `user.kalshi.{kind}` and land in
     // Redis `events:orders` / `events:fills`.
-    let _kal_user = libs::credentials::KalshiCredentials::try_load(&args.kalshi_credentials)
+    let _kal_user = credentials::KalshiCredentials::try_load(&args.kalshi_credentials)
         .and_then(|c| spawn_kalshi_user_channel(c, system.message_sender()));
     if _kal_user.is_none() {
         tracing::info!(
@@ -203,10 +200,10 @@ async fn run(cfg: Config, args: &Args) -> Result<()> {
     Ok(())
 }
 
-/// Translate the YAML-level `libs::configs::StorageConfig` into the
+/// Translate the YAML-level `configs::StorageConfig` into the
 /// crate-level `recorder::StorageConfig`. Kept here rather than in `libs`
 /// or `recorder` so `libs` doesn't need to know about `recorder`'s types.
-fn build_recorder_config(s: &libs::configs::StorageConfig) -> recorder::StorageConfig {
+fn build_recorder_config(s: &configs::StorageConfig) -> recorder::StorageConfig {
     use std::path::PathBuf;
     let rotation = match s.rotation.as_str() {
         "none" | "off" => recorder::RotationPolicy::None,

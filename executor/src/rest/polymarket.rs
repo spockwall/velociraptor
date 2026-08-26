@@ -6,7 +6,7 @@
 //! This module is a thin adapter that:
 //!
 //!   1. Builds an authenticated SDK `Client<Authenticated<Normal>>` from
-//!      `libs::credentials::PolymarketCredentials` (only `eth_priv_key` is
+//!      `credentials::PolymarketCredentials` (only `eth_priv_key` is
 //!      consumed; the SDK derives the L2 trio internally on `authenticate()`).
 //!   2. Implements `RestOrderClient` by translating our generic `PlaceOne`
 //!      / `OrderAck` types into the SDK's order builder + response types.
@@ -19,12 +19,12 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::Utc;
-use libs::credentials::polymarket::PolymarketCredentials;
-use libs::protocol::orders::{
-    FillInfo, HeartbeatAck, OrderAck, OrderError, OrderKind, OrderStatus, PlaceOne, Side, Tif,
-};
+use credentials::polymarket::PolymarketCredentials;
 use polymarket_client_sdk_v2::auth::state::Authenticated;
 use polymarket_client_sdk_v2::auth::{LocalSigner, Normal, Signer};
+use protocol::orders::{
+    FillInfo, HeartbeatAck, OrderAck, OrderError, OrderKind, OrderStatus, PlaceOne, Side, Tif,
+};
 // `LocalSigner` is generic; `from_str` produces this concrete shape (k256
 // ECDSA key) — same as `alloy_signer_local::PrivateKeySigner`.
 type PrivKeySigner = LocalSigner<k256::ecdsa::SigningKey>;
@@ -115,7 +115,7 @@ impl PolymarketRestClient {
     /// because the SDK's market-discovery surface is shaped differently and
     /// `RestOrderClient` callers rely on this exact accessor.
     pub async fn target_price(&self, slug: &str) -> Result<TargetPrice, OrderError> {
-        use libs::endpoints::polymarket::polymarket::gamma;
+        use endpoints::polymarket::polymarket::gamma;
         let url = format!("{}{}{}", gamma::BASE_URL, gamma::MARKET_BY_SLUG, slug);
         let resp = self
             .http

@@ -7,8 +7,8 @@
 //!   4. Flush+fsync the audit file.
 //!   5. Caller exits non-zero if `unresolved > 0`.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
@@ -39,10 +39,7 @@ impl ShutdownState {
 pub async fn drain(state: Arc<ShutdownState>, audit: Arc<AuditSink>, timeout: Duration) -> u32 {
     state.draining.store(true, Ordering::Relaxed);
     let deadline = tokio::time::Instant::now() + timeout;
-    info!(
-        "shutdown: draining (timeout={}ms)",
-        timeout.as_millis()
-    );
+    info!("shutdown: draining (timeout={}ms)", timeout.as_millis());
 
     while tokio::time::Instant::now() < deadline {
         let n = state.inflight.load(Ordering::Relaxed);
@@ -58,10 +55,7 @@ pub async fn drain(state: Arc<ShutdownState>, audit: Arc<AuditSink>, timeout: Du
     if unresolved > 0 {
         warn!("shutdown: {unresolved} requests still inflight at deadline");
         audit
-            .log_synthetic(
-                "shutdown_inflight_unknown",
-                json!({ "count": unresolved }),
-            )
+            .log_synthetic("shutdown_inflight_unknown", json!({ "count": unresolved }))
             .await;
     }
     audit.flush().await;

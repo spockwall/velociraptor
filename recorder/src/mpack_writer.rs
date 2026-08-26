@@ -23,7 +23,7 @@ use crate::csv::CsvArchive;
 use crate::event::RecorderEvent;
 use crate::format::{SnapshotRecord, TradeRecord, UserEventRecord};
 use chrono::Utc;
-use libs::time::current_date;
+use clock::current_date;
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Write};
@@ -272,7 +272,7 @@ fn parse_key(key: &str) -> (&str, &str, &str) {
 mod tests {
     use super::*;
     use crate::event::{LastTradePrice, OrderbookSnapshot};
-    use libs::protocol::ExchangeName;
+    use protocol::ExchangeName;
     use std::io::Read;
     use std::path::Path;
 
@@ -305,7 +305,7 @@ mod tests {
             full_slug: None,
             sequence: 7,
             ex_timestamp: 0,
-            recv_timestamp: libs::time::now_ns(),
+            recv_timestamp: clock::now_ns(),
             best_bid: Some((100.0, 1.0)),
             best_ask: Some((101.0, 2.0)),
             spread: Some(1.0),
@@ -367,7 +367,7 @@ mod tests {
             fee_rate_bps: 0.0,
             market: String::new(),
             ex_timestamp: 0,
-            recv_timestamp: libs::time::now_ns(),
+            recv_timestamp: clock::now_ns(),
             trade_id: Some(42.into()),
         }))
         .unwrap();

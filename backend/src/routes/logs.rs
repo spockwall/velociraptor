@@ -4,7 +4,7 @@
 //!
 //! ## Where errors come from
 //! Each velociraptor binary writes a daily-rotating `…/{service}/{YYYY-MM-DD}.error.log`
-//! (WARN+ only) via `libs::logging::init_logging`. The frontend has no shell
+//! (WARN+ only) via `logging::init_logging`. The frontend has no shell
 //! access to the box, so the backend tails those files and republishes new
 //! lines through Redis.
 //!
@@ -32,7 +32,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::response::Json;
-use libs::redis_client::keys::System as SystemKey;
+use redis_client::keys::System as SystemKey;
 use serde::{Deserialize, Serialize};
 
 use crate::error::ApiError;
@@ -53,7 +53,7 @@ const HISTORY_DEFAULT_LIMIT: usize = 200;
 const MAX_READ_PER_PASS: u64 = 1024 * 1024;
 
 /// Services whose `.error.log` the tailer watches. These are the subdirectory
-/// names passed to `libs::logging::init_logging` by each binary. Kept in sync
+/// names passed to `logging::init_logging` by each binary. Kept in sync
 /// by hand — adding a binary that should surface errors means adding it here.
 const SERVICES: &[&str] = &[
     "backend",
@@ -124,7 +124,10 @@ pub(crate) async fn get_error_logs(
     State(s): State<Arc<AppState>>,
     axum::extract::Query(q): axum::extract::Query<LogQuery>,
 ) -> Result<Json<Vec<LogEntry>>, ApiError> {
-    let limit = q.limit.unwrap_or(HISTORY_DEFAULT_LIMIT).clamp(1, HISTORY_CAP);
+    let limit = q
+        .limit
+        .unwrap_or(HISTORY_DEFAULT_LIMIT)
+        .clamp(1, HISTORY_CAP);
     let raw = s
         .redis
         .lrange_raw(SystemKey::ERROR_LOGS, 0, limit as isize - 1)
@@ -147,7 +150,7 @@ pub(crate) async fn get_error_logs(
 ///
 /// `base_dir` is `cfg.logging.dir`; per-service files live under
 /// `{base_dir}/{service}/{YYYY-MM-DD}.error.log`.
-pub async fn tail_loop(redis: libs::redis_client::RedisHandle, base_dir: PathBuf) {
+pub async fn tail_loop(redis: redis_client::RedisHandle, base_dir: PathBuf) {
     let mut ticker = tokio::time::interval(TAIL_INTERVAL);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     tracing::info!(
@@ -219,19 +222,27 @@ async fn tail_one(
 ) -> std::io::Result<(Vec<LogEntry>, Cursor)> {
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
-    let path = base_dir
-        .join(service)
-        .join(format!("{today}.error.log"));
+    let path = base_dir.join(service).join(format!("{today}.error.log"));
 
     // Date rollover (or first-ever read): start the new day's file at 0.
-    let start = if cursor.date == today { cursor.offset } else { 0 };
+    let start = if cursor.date == today {
+        cursor.offset
+    } else {
+        0
+    };
 
     let mut file = match tokio::fs::File::open(&path).await {
         Ok(f) => f,
         // No file today: keep a cursor pointing at today@0 so we pick the file
         // up the moment it's created, without re-reading yesterday.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok((Vec::new(), Cursor { date: today.to_string(), offset: 0 }));
+            return Ok((
+                Vec::new(),
+                Cursor {
+                    date: today.to_string(),
+                    offset: 0,
+                },
+            ));
         }
         Err(e) => return Err(e),
     };
@@ -242,7 +253,13 @@ async fn tail_one(
     // place, or replaced), restart from its current start.
     let start = if start > len { 0 } else { start };
     if start >= len {
-        return Ok((Vec::new(), Cursor { date: today.to_string(), offset: len }));
+        return Ok((
+            Vec::new(),
+            Cursor {
+                date: today.to_string(),
+                offset: len,
+            },
+        ));
     }
 
     let to_read = (len - start).min(MAX_READ_PER_PASS);
@@ -258,7 +275,15 @@ async fn tail_one(
     let (complete, consumed) = match last_nl {
         Some(idx) => (&text[..idx], idx + 1),
         // No newline in the chunk yet — nothing complete to emit; don't advance.
-        None => return Ok((Vec::new(), Cursor { date: today.to_string(), offset: start })),
+        None => {
+            return Ok((
+                Vec::new(),
+                Cursor {
+                    date: today.to_string(),
+                    offset: start,
+                },
+            ))
+        }
     };
 
     let entries: Vec<LogEntry> = complete
@@ -326,7 +351,10 @@ mod tests {
 
     #[test]
     fn cursor_round_trips() {
-        let c = Cursor { date: "2026-06-05".into(), offset: 4096 };
+        let c = Cursor {
+            date: "2026-06-05".into(),
+            offset: 4096,
+        };
         let back = Cursor::parse(&c.encode()).expect("parse");
         assert_eq!(back.date, "2026-06-05");
         assert_eq!(back.offset, 4096);
@@ -368,7 +396,10 @@ mod tests {
         tokio::fs::write(&path, line1).await.unwrap();
 
         // From offset 0 we should read line1 and advance to its byte length.
-        let c0 = Cursor { date: day.into(), offset: 0 };
+        let c0 = Cursor {
+            date: day.into(),
+            offset: 0,
+        };
         let (entries, c1) = tail_one("backend", &root, &c0, day).await.unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].level.as_deref(), Some("WARN"));
@@ -401,7 +432,10 @@ mod tests {
         let content = "2026-06-05T18:00:00Z  WARN a::b: done\n2026-06-05T18:00:01Z ERROR a::b: par";
         tokio::fs::write(&path, content).await.unwrap();
 
-        let c0 = Cursor { date: day.into(), offset: 0 };
+        let c0 = Cursor {
+            date: day.into(),
+            offset: 0,
+        };
         let (entries, c1) = tail_one("server", &root, &c0, day).await.unwrap();
         // Only the complete line is emitted; cursor stops at the newline so the
         // partial line is re-read whole next pass.
@@ -414,7 +448,10 @@ mod tests {
     #[tokio::test]
     async fn tail_one_missing_file_keeps_today_cursor() {
         let root = std::env::temp_dir().join(format!("logtail-missing-{}", std::process::id()));
-        let c = Cursor { date: "2026-06-04".into(), offset: 999 };
+        let c = Cursor {
+            date: "2026-06-04".into(),
+            offset: 999,
+        };
         let (entries, next) = tail_one("nope", &root, &c, "2026-06-05").await.unwrap();
         assert!(entries.is_empty());
         assert_eq!(next.date, "2026-06-05");

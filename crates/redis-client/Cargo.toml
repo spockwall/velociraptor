@@ -1,0 +1,15 @@
+[package]
+name = "redis-client"
+version = { workspace = true }
+edition = { workspace = true }
+authors = { workspace = true }
+license = { workspace = true }
+description = "Redis connection-manager helper and the velociraptor key schema"
+
+[dependencies]
+anyhow = { workspace = true }
+constants = { workspace = true }
+redis = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }

@@ -8,7 +8,7 @@ description = "Stream-processing engine: demuxes StreamMessages into broadcast S
 
 [dependencies]
 dashmap = { workspace = true }
-libs = { workspace = true }
+protocol = { workspace = true }
 msg = { workspace = true }
 orderbook-core = { workspace = true }
 serde = { workspace = true }

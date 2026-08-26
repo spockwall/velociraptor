@@ -6,13 +6,13 @@
 //! Their orderbook data flows through the main `StreamEngine` and lands in
 //! Redis via the generic [`super::attach_redis`] hook keyed by `snap.symbol`.
 
-use libs::protocol::ExchangeName;
 use connection::ClientConfig;
 use orderbook::exchanges::binance::BinanceSubMsgBuilder;
 use orderbook::exchanges::coinbase::CoinbaseSubMsgBuilder;
 use orderbook::exchanges::hyperliquid::HyperliquidSubMsgBuilder;
 use orderbook::exchanges::okx::OkxSubMsgBuilder;
 use orderbook::StreamSystemConfig;
+use protocol::ExchangeName;
 use tracing::info;
 
 /// Register Binance (USDT-M futures) symbols into `cfg`. Returns `true` if any were added.

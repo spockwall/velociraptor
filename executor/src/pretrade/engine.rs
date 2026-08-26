@@ -2,14 +2,13 @@
 //! `Place` / `PlaceBatch` leg and returns the first rejection as
 //! `(rule_name, detail)`. Cancels / update / heartbeat skip the runner.
 
-use libs::protocol::events::BbaPayload;
-use libs::protocol::orders::{OrderAction, OrderRequest, PlaceOne};
-use libs::redis_client::keys::RedisKey;
-use libs::redis_client::RedisHandle;
-
 use super::context::{PretradeContext, PretradeRule};
 use super::rules::{MaxNotional, MaxOpenOrders, PriceSanity, QtyBounds, RateLimit};
 use super::state::PretradeState;
+use protocol::orders::{OrderAction, OrderRequest, PlaceOne};
+use protocol::Bba;
+use redis_client::keys::RedisKey;
+use redis_client::RedisHandle;
 
 pub struct PretradeEngine {
     rules: Vec<Box<dyn PretradeRule>>,
@@ -90,7 +89,7 @@ impl PretradeEngine {
 /// price-sanity rule then fails open). Any Redis/decode error → `None`.
 async fn reference_price(redis: Option<&RedisHandle>, exchange: &str, symbol: &str) -> Option<f64> {
     let bytes = redis?.get_raw(&RedisKey::bba(exchange, symbol)).await?;
-    let bba: BbaPayload = rmp_serde::from_slice(&bytes).ok()?;
+    let bba: Bba = rmp_serde::from_slice(&bytes).ok()?;
     match (bba.best_bid, bba.best_ask) {
         (Some((bid, _)), Some((ask, _))) => Some((bid + ask) / 2.0),
         (Some((bid, _)), None) => Some(bid),
@@ -102,9 +101,9 @@ async fn reference_price(redis: Option<&RedisHandle>, exchange: &str, symbol: &s
 #[cfg(test)]
 mod tests {
     use super::*;
-    use libs::configs::{ExchangeRisk, PretradeLimits, RiskConfig};
-    use libs::protocol::orders::{OrderKind, Side, Tif};
-    use libs::protocol::ExchangeName;
+    use configs::{ExchangeRisk, PretradeLimits, RiskConfig};
+    use protocol::orders::{OrderKind, Side, Tif};
+    use protocol::ExchangeName;
     use std::collections::HashMap;
 
     fn place_req(qty: f64, px: f64) -> OrderRequest {

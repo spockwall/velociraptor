@@ -4,12 +4,12 @@ use crate::exchanges::polymarket::types::{
 };
 use crate::types::stream::StreamMessage;
 use anyhow::Result;
-use msg::MsgParserTrait;
+use clock::TimestampParser;
+use clock::now_ns;
 use heartbeat::Beating;
-use libs::protocol::{ExchangeName, LastTradePrice, OrderStatus, Side, UserEvent};
-use libs::time::now_ns;
-use libs::time::parse_ms_to_ns;
+use msg::MsgParserTrait;
 use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
+use protocol::{ExchangeName, LastTradePrice, OrderStatus, Side, UserEvent};
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{error, info, warn};
 
@@ -168,7 +168,7 @@ impl PolymarketMessageParser {
         };
 
         let symbol = event.asset_id.clone();
-        let ex_timestamp = parse_ms_to_ns(&event.timestamp);
+        let ex_timestamp = TimestampParser::parse_ms(&event.timestamp);
         let recv_timestamp = now_ns();
         let mut orders = Vec::new();
 
@@ -229,7 +229,7 @@ impl PolymarketMessageParser {
             }
         };
 
-        let ex_timestamp = parse_ms_to_ns(&event.timestamp);
+        let ex_timestamp = TimestampParser::parse_ms(&event.timestamp);
         let recv_timestamp = now_ns();
 
         // Each price change is independent: qty==0 → Delete, qty>0 → Update.
@@ -307,7 +307,7 @@ impl PolymarketMessageParser {
             qty,
             filled: matched,
             status: parse_order_type(&o.order_type),
-            ex_timestamp: parse_ms_to_ns(&o.timestamp),
+            ex_timestamp: TimestampParser::parse_ms(&o.timestamp),
             recv_timestamp: now_ns(),
         }))
     }
@@ -364,7 +364,7 @@ impl PolymarketMessageParser {
             px,
             qty,
             fee: 0.0, // Polymarket does not include fee in the trade event
-            ex_timestamp: parse_ms_to_ns(&t.timestamp),
+            ex_timestamp: TimestampParser::parse_ms(&t.timestamp),
             recv_timestamp: now_ns(),
             trade_status,
             maker_orders,
@@ -388,7 +388,7 @@ impl PolymarketMessageParser {
             side: e.side,
             fee_rate_bps: e.fee_rate_bps.parse().unwrap_or(0.0),
             market: e.market,
-            ex_timestamp: parse_ms_to_ns(&e.timestamp),
+            ex_timestamp: TimestampParser::parse_ms(&e.timestamp),
             recv_timestamp: now_ns(),
             trade_id: None,
         }))
@@ -431,7 +431,7 @@ fn parse_order_type(raw: &str) -> OrderStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use libs::protocol::{ExchangeName, OrderStatus, Side, UserEvent};
+    use protocol::{ExchangeName, OrderStatus, Side, UserEvent};
 
     fn parser() -> PolymarketMessageParser {
         PolymarketMessageParser::new()

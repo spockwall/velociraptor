@@ -19,9 +19,9 @@
 use std::path::PathBuf;
 
 use chrono::Utc;
-use libs::protocol::orders::{OrderError, OrderRequest, OrderResult};
-use libs::redis_client::keys::Executor;
-use libs::redis_client::RedisHandle;
+use protocol::orders::{OrderError, OrderRequest, OrderResult};
+use redis_client::keys::Executor;
+use redis_client::RedisHandle;
 use serde::{Deserialize, Serialize};
 use tokio::fs::OpenOptions;
 use tokio::io::AsyncWriteExt;
@@ -104,7 +104,8 @@ impl AuditSink {
 
     /// Append a `Request` entry.
     pub async fn log_request(&self, req: &OrderRequest) {
-        self.append(Payload::Request { req: req.clone() }, false).await;
+        self.append(Payload::Request { req: req.clone() }, false)
+            .await;
     }
 
     /// Append a `Response` entry. `critical` triggers fsync.
@@ -240,8 +241,8 @@ impl AuditSink {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use libs::protocol::orders::{OrderAction, OrderRequest};
-    use libs::protocol::ExchangeName;
+    use protocol::orders::{OrderAction, OrderRequest};
+    use protocol::ExchangeName;
     use tempfile::tempdir;
 
     #[tokio::test]

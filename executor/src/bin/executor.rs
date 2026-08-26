@@ -9,6 +9,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::Parser;
+use configs::Config;
+use credentials::PolymarketCredentials;
+use endpoints::polymarket::polymarket as poly_ep;
 use executor::control::{drain, run_watcher, ControlState, ShutdownState};
 use executor::gateway::{ClientMap, Gateway, GatewayConfig};
 use executor::ops::{ensure_owner_only, AuditSink, Metrics};
@@ -16,12 +19,9 @@ use executor::rest::kalshi::KalshiRestClient;
 use executor::rest::polymarket::PolymarketRestClient;
 use executor::rest::RestOrderClient;
 use executor::{Executor, ExecutorBuild, ExecutorControlCallbacks};
-use libs::configs::Config;
-use libs::credentials::PolymarketCredentials;
-use libs::endpoints::polymarket::polymarket as poly_ep;
-use libs::logging::init_logging;
-use libs::protocol::ExchangeName;
-use libs::redis_client::RedisHandle;
+use logging::init_logging;
+use protocol::ExchangeName;
+use redis_client::RedisHandle;
 use tracing::{info, warn};
 
 #[derive(Parser, Debug)]
@@ -120,11 +120,11 @@ async fn main() -> anyhow::Result<()> {
             anyhow::bail!("kalshi credentials: {e}");
         }
     }
-    match libs::credentials::kalshi::KalshiCredentials::try_load(&args.kalshi_credentials) {
+    match credentials::kalshi::KalshiCredentials::try_load(&args.kalshi_credentials) {
         Some(kalshi_creds) => {
             match KalshiRestClient::new(
                 kalshi_creds,
-                libs::endpoints::kalshi::kalshi::EXTERNAL_API_BASE_URL,
+                endpoints::kalshi::kalshi::EXTERNAL_API_BASE_URL,
             ) {
                 Ok(c) => {
                     clients.insert(
@@ -153,9 +153,8 @@ async fn main() -> anyhow::Result<()> {
 
     // ── Audit + metrics ──────────────────────────────────────────────────
     let audit_dir_path = PathBuf::from(&audit_dir);
-    let audit = Arc::new(
-        AuditSink::open(audit_dir_path.clone(), redis.clone(), audit_stream_cap).await?,
-    );
+    let audit =
+        Arc::new(AuditSink::open(audit_dir_path.clone(), redis.clone(), audit_stream_cap).await?);
     let metrics = Arc::new(Metrics::new());
     let metrics_addr: std::net::SocketAddr = metrics_addr_str.parse()?;
     let metrics_clone = metrics.clone();
@@ -191,9 +190,13 @@ async fn main() -> anyhow::Result<()> {
     executor.rehydrate_registry(&audit_dir_path).await;
     for ex in executor.exchanges() {
         if let Some(client) = executor.clients().get(&ex) {
-            let (_unknown, _lost) =
-                executor::ops::reconcile::reconcile_one(audit.as_ref(), ex, client.clone(), executor.registry())
-                    .await;
+            let (_unknown, _lost) = executor::ops::reconcile::reconcile_one(
+                audit.as_ref(),
+                ex,
+                client.clone(),
+                executor.registry(),
+            )
+            .await;
         }
     }
 

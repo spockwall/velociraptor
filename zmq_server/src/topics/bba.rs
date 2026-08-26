@@ -1,8 +1,6 @@
 use super::Topic;
-use libs::protocol::OrderbookSnapshot;
+use protocol::{Bba, OrderbookSnapshot};
 use tracing::warn;
-
-pub use libs::protocol::BbaPayload;
 
 /// Best-bid-ask only frame — a slim alternative to the full snapshot.
 pub struct BbaTopic<'a>(pub &'a OrderbookSnapshot);
@@ -13,7 +11,7 @@ impl Topic for BbaTopic<'_> {
     }
 
     fn encode(&self) -> Option<Vec<u8>> {
-        let payload = BbaPayload::from(self.0);
+        let payload = Bba::from(self.0);
         match rmp_serde::to_vec_named(&payload) {
             Ok(b) => Some(b),
             Err(e) => {
@@ -27,7 +25,7 @@ impl Topic for BbaTopic<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use libs::protocol::ExchangeName;
+    use protocol::ExchangeName;
 
     fn snap() -> OrderbookSnapshot {
         OrderbookSnapshot {
@@ -36,7 +34,7 @@ mod tests {
             full_slug: None,
             sequence: 42,
             ex_timestamp: 0,
-            recv_timestamp: libs::time::now_ns(),
+            recv_timestamp: clock::now_ns(),
             best_bid: Some((30000.0, 1.5)),
             best_ask: Some((30001.0, 2.0)),
             spread: Some(1.0),
@@ -53,7 +51,7 @@ mod tests {
         let t = BbaTopic(&s);
         assert_eq!(t.topic(), "binance:btcusdt");
         let bytes = t.encode().unwrap();
-        let decoded: BbaPayload = super::super::decode(&bytes).unwrap();
+        let decoded: Bba = super::super::decode(&bytes).unwrap();
         assert_eq!(decoded.symbol, "btcusdt");
         assert_eq!(decoded.best_bid, Some((30000.0, 1.5)));
     }

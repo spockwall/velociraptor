@@ -1,6 +1,6 @@
 //! Shared application state passed to every handler.
 
-use libs::redis_client::RedisHandle;
+use redis_client::RedisHandle;
 
 /// Resources every handler needs to do its job.
 pub struct AppState {

@@ -1,12 +1,12 @@
 use crate::exchanges::coinbase::types::{CoinbaseLevel2Update, CoinbaseMatch, CoinbaseSnapshot};
 use crate::types::stream::StreamMessage;
 use anyhow::Result;
+use clock::{TimestampParser, now_ns};
+use heartbeat::Beating;
 use msg::BaseClientMessage;
 use msg::MsgParserTrait;
-use heartbeat::Beating;
-use libs::protocol::{ExchangeName, LastTradePrice};
-use libs::time::{now_ns, parse_rfc3339_to_ns};
 use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
+use protocol::{ExchangeName, LastTradePrice};
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{error, info, warn};
 
@@ -45,7 +45,11 @@ impl CoinbaseMessageParser {
 
     fn parse_level2_update(&self, update: CoinbaseLevel2Update) -> Vec<StreamMessage> {
         let recv_timestamp = now_ns();
-        let ex_timestamp = update.time.as_deref().map(parse_rfc3339_to_ns).unwrap_or(0);
+        let ex_timestamp = update
+            .time
+            .as_deref()
+            .map(TimestampParser::parse_rfc3339)
+            .unwrap_or(0);
         let symbol = update.product_id;
         let mut messages = Vec::with_capacity(update.changes.len());
 
@@ -108,7 +112,7 @@ impl CoinbaseMessageParser {
             side: side.to_string(),
             fee_rate_bps: 0.0,
             market: String::new(),
-            ex_timestamp: parse_rfc3339_to_ns(&trade.time),
+            ex_timestamp: TimestampParser::parse_rfc3339(&trade.time),
             recv_timestamp: now_ns(),
             trade_id: Some(trade.trade_id.into()),
         }))
@@ -219,7 +223,7 @@ fn parse_number(field: &str, value: &str) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use libs::protocol::TradeId;
+    use protocol::TradeId;
 
     #[test]
     fn parses_level2_snapshot() {
@@ -273,7 +277,7 @@ mod tests {
         assert_eq!(updates[1].orders[0].side, "Ask");
         assert_eq!(
             updates[0].ex_timestamp,
-            parse_rfc3339_to_ns("2022-08-04T15:25:05.010758Z")
+            TimestampParser::parse_rfc3339("2022-08-04T15:25:05.010758Z")
         );
     }
 
@@ -304,7 +308,7 @@ mod tests {
                 assert_eq!(trade.trade_id, Some(TradeId::Numeric(10)));
                 assert_eq!(
                     trade.ex_timestamp,
-                    parse_rfc3339_to_ns("2014-11-07T08:19:27.028459Z")
+                    TimestampParser::parse_rfc3339("2014-11-07T08:19:27.028459Z")
                 );
             }
             other => panic!("expected trade, got {other:?}"),

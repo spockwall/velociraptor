@@ -5,12 +5,12 @@ use crate::exchanges::kalshi::types::{
 };
 use crate::types::stream::StreamMessage;
 use anyhow::Result;
-use msg::MsgParserTrait;
+use clock::{TimestampParser, now_ns};
 use heartbeat::Beating;
-use libs::protocol::{ExchangeName, LastTradePrice, OrderStatus, Side, TradeId, UserEvent};
-use libs::time::{now_ns, parse_rfc3339_to_ns};
-use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
 use msg::BaseClientMessage;
+use msg::MsgParserTrait;
+use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
+use protocol::{ExchangeName, LastTradePrice, OrderStatus, Side, TradeId, UserEvent};
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{error, info, warn};
 
@@ -369,7 +369,7 @@ impl KalshiMessageParser {
         let ex_timestamp = delta
             .ts_ms
             .map(|ts_ms| ts_ms.saturating_mul(1_000_000))
-            .or_else(|| delta.ts.as_deref().map(parse_rfc3339_to_ns))
+            .or_else(|| delta.ts.as_deref().map(TimestampParser::parse_rfc3339))
             .unwrap_or(0);
         let recv_timestamp = now_ns();
 

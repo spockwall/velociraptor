@@ -1,5 +1,5 @@
-use libs::protocol::OrderbookSnapshot;
 use orderbook_core::Orderbook;
+use protocol::OrderbookSnapshot;
 use tracing::debug;
 
 pub fn log_orderbook_bba(key: &str, book: &Orderbook) {

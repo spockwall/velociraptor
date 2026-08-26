@@ -3,8 +3,8 @@ use crate::types::stream::StreamMessage;
 use anyhow::Result;
 use async_trait::async_trait;
 use connection::{ClientConfig, ClientExecutable, client::ClientBase};
-use libs::protocol::ExchangeName;
 use msg::SystemControl;
+use protocol::ExchangeName;
 use tokio::sync::mpsc::UnboundedSender;
 
 pub struct OkxClient {

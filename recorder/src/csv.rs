@@ -166,8 +166,26 @@ mod tests {
         let day = DateTime::from_timestamp(1_700_000_000, 0).unwrap();
         let path = archive.daily_path(&["polymarket", "btc-updown-15m"], day);
 
-        archive.append(&path, &Row { ts: 1, slug: "a".into(), value: 0.5 }).unwrap();
-        archive.append(&path, &Row { ts: 2, slug: "b".into(), value: 0.6 }).unwrap();
+        archive
+            .append(
+                &path,
+                &Row {
+                    ts: 1,
+                    slug: "a".into(),
+                    value: 0.5,
+                },
+            )
+            .unwrap();
+        archive
+            .append(
+                &path,
+                &Row {
+                    ts: 2,
+                    slug: "b".into(),
+                    value: 0.6,
+                },
+            )
+            .unwrap();
 
         let body = std::fs::read_to_string(&path).unwrap();
         let lines: Vec<&str> = body.lines().collect();
@@ -184,13 +202,38 @@ mod tests {
         let archive = CsvArchive::new(&root);
         let d1 = DateTime::from_timestamp(1_700_000_000, 0).unwrap();
         let d2 = DateTime::from_timestamp(1_700_100_000, 0).unwrap();
-        archive.append(&archive.daily_path(&["ex", "m"], d1), &Row { ts: 1, slug: "a".into(), value: 0.1 }).unwrap();
-        archive.append(&archive.daily_path(&["ex", "m"], d2), &Row { ts: 2, slug: "b".into(), value: 0.2 }).unwrap();
+        archive
+            .append(
+                &archive.daily_path(&["ex", "m"], d1),
+                &Row {
+                    ts: 1,
+                    slug: "a".into(),
+                    value: 0.1,
+                },
+            )
+            .unwrap();
+        archive
+            .append(
+                &archive.daily_path(&["ex", "m"], d2),
+                &Row {
+                    ts: 2,
+                    slug: "b".into(),
+                    value: 0.2,
+                },
+            )
+            .unwrap();
 
         let mut rows: Vec<Row> = archive.read_dir(&["ex", "m"]);
         rows.sort_by_key(|r| r.ts);
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0], Row { ts: 1, slug: "a".into(), value: 0.1 });
+        assert_eq!(
+            rows[0],
+            Row {
+                ts: 1,
+                slug: "a".into(),
+                value: 0.1
+            }
+        );
 
         std::fs::remove_dir_all(&root).ok();
     }

@@ -21,10 +21,10 @@
 //! time as a separate task would, with less plumbing.
 
 use crate::exchanges::polymarket::resolver::{PolymarketLabeledAsset, resolve_one_slug_async};
-use libs::time::now_secs;
+use clock::now_secs;
+use msg::SystemControl;
 use std::future::Future;
 use std::time::Duration;
-use msg::SystemControl;
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
 

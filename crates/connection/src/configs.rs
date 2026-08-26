@@ -1,8 +1,8 @@
-use libs::endpoints::{
+use endpoints::{
     binance::binance, coinbase::coinbase, hyperliquid::hyperliquid, kalshi::kalshi, okx::okx,
     polymarket::polymarket,
 };
-use libs::protocol::ExchangeName;
+use protocol::ExchangeName;
 use rand::rngs::SmallRng;
 use rand::{RngExt, SeedableRng};
 

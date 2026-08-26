@@ -58,7 +58,13 @@ url = { workspace = true }
 uuid = { workspace = true }
 sha2 = { workspace = true }
 rsa = { workspace = true }
-libs = { workspace = true }
+clock = { workspace = true }
+configs = { workspace = true }
+credentials = { workspace = true }
+endpoints = { workspace = true }
+logging = { workspace = true }
+protocol = { workspace = true }
+terminal = { workspace = true }
 recorder = { workspace = true }
 reqwest = { workspace = true }
 rmp-serde = { workspace = true }

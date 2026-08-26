@@ -27,21 +27,21 @@
 use anyhow::Result;
 use chrono::{DateTime, TimeZone, Utc};
 use clap::Parser;
-use libs::configs::{KalshiFileConfig, KalshiMarketConfig};
-use libs::credentials::KalshiCredentials;
-use libs::endpoints::kalshi::kalshi;
-use libs::logging::init_logging;
-use libs::protocol::{ExchangeName, LastTradePrice, OrderbookSnapshot};
+use configs::{KalshiFileConfig, KalshiMarketConfig};
 use connection::ClientConfig;
+use credentials::KalshiCredentials;
+use endpoints::kalshi::kalshi;
+use logging::init_logging;
+use msg::SystemControl;
 use orderbook::exchanges::kalshi::{KalshiSubMsgBuilder, WindowTask, run_rolling_scheduler};
 use orderbook::{StreamEngine, StreamSystem, StreamSystemConfig};
+use protocol::{ExchangeName, LastTradePrice, OrderbookSnapshot};
 use recorder::format::{SnapshotRecord, TradeRecord};
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use msg::SystemControl;
 use tracing::{error, info};
 
 const DEFAULT_CONFIG: &str = "configs/dev/kalshi.yaml";
@@ -341,7 +341,7 @@ fn spawn_series_scheduler(
                 // At initial start `now` is mid-window; at rollover it is just
                 // past the boundary — both land inside the new window.
                 let win_start =
-                    (libs::time::now_secs() + 30) / KALSHI_INTERVAL_SECS * KALSHI_INTERVAL_SECS;
+                    (clock::now_secs() + 30) / KALSHI_INTERVAL_SECS * KALSHI_INTERVAL_SECS;
                 let win_end = win_start + KALSHI_INTERVAL_SECS;
                 spawn_window(args, ticker, win_start, win_end).await
             }

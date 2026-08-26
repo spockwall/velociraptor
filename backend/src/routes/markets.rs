@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use axum::{extract::State, response::Json};
-use libs::redis_client::{keys::RedisKey, RedisHandle};
+use redis_client::{keys::RedisKey, RedisHandle};
 use serde::Serialize;
 
 use crate::error::ApiError;

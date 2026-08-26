@@ -1,0 +1,12 @@
+[package]
+name = "protocol"
+version = { workspace = true }
+edition = { workspace = true }
+authors = { workspace = true }
+license = { workspace = true }
+description = "Wire vocabulary: ExchangeName, OrderbookSnapshot, UserEvent, LastTradePrice, order types"
+
+[dependencies]
+rmp-serde = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

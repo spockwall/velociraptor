@@ -8,17 +8,17 @@
 //! `order_status`, `heartbeat`) run on plain `cargo test`.
 //!
 //! Credentials: read from `credentials/kalshi.yaml` via
-//! `libs::credentials::kalshi::KalshiCredentials::load()`. Auth is local
+//! `credentials::kalshi::KalshiCredentials::load()`. Auth is local
 //! RSA-PSS signing — `KalshiRestClient::new` is sync (no network round-trip).
 //!
 //! NOTE: this targets the **production** external-api host (real money). The
 //! `place_*` defaults sit far from touch but inspect the market first.
 
+use credentials::kalshi::KalshiCredentials;
+use endpoints::kalshi::kalshi as kalshi_ep;
 use executor::rest::kalshi::KalshiRestClient;
 use executor::rest::RestOrderClient;
-use libs::credentials::kalshi::KalshiCredentials;
-use libs::endpoints::kalshi::kalshi as kalshi_ep;
-use libs::protocol::orders::{OrderKind, PlaceOne, Side, Tif};
+use protocol::orders::{OrderKind, PlaceOne, Side, Tif};
 
 // A tradable **market** ticker (one outcome), NOT the event ticker
 // `KXMENWORLDCUP-26`. Discover valid tickers with the `markets_for_event` test.

@@ -1,7 +1,7 @@
 //! Unified PUB socket wrapper — used for both market-data and user-event buses.
 
 use futures_util::SinkExt;
-use tmq::{Context, publish, publish::Publish};
+use tmq::{publish, publish::Publish, Context};
 use tracing::info;
 
 pub struct PubSocket {

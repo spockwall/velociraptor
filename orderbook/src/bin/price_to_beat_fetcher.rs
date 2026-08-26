@@ -16,18 +16,17 @@
 //! Run:
 //!   cargo run --bin price_to_beat_fetcher --release -- --config configs/dev/recorder.yaml or configs/prod/recorder.yaml
 
-use std::collections::{HashMap, HashSet};
-use std::time::Duration;
-
 use anyhow::{Context, Result};
 use chrono::{DateTime, TimeZone, Utc};
 use clap::Parser;
-use libs::configs::Config;
-use libs::endpoints::kalshi::kalshi as kalshi_ep;
+use configs::Config;
+use endpoints::kalshi::kalshi as kalshi_ep;
 use orderbook::exchanges::kalshi::build_market_ticker;
 use recorder::CsvArchive;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 use tracing::{debug, error, info, warn};
 
 const DEFAULT_SEED_FROM: &str = "2026-04-10T00:00:00Z";

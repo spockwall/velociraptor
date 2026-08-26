@@ -4,8 +4,7 @@
 
 pub mod orderbook;
 pub use orderbook::{Orderbook, PriceLevel};
-
-use libs::protocol::ExchangeName;
+use protocol::ExchangeName;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

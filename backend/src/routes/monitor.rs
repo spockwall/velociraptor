@@ -25,8 +25,8 @@ use std::time::Duration;
 
 use axum::extract::State;
 use axum::response::Json;
-use libs::redis_client::RedisKeyInfo;
-use libs::redis_client::keys::System as SystemKey;
+use redis_client::keys::System as SystemKey;
+use redis_client::RedisKeyInfo;
 use serde::{Deserialize, Serialize};
 use sysinfo::{Disks, System};
 
@@ -164,8 +164,7 @@ pub(crate) async fn get_redis_keys(
         if let Some(rest) = k.key.strip_prefix("bba:") {
             let _ = rest;
             if let Some(bytes) = s.redis.get_raw(&k.key).await {
-                if let Ok(bba) = rmp_serde::from_slice::<libs::protocol::events::BbaPayload>(&bytes)
-                {
+                if let Ok(bba) = rmp_serde::from_slice::<protocol::Bba>(&bytes) {
                     k.data = serde_json::to_value(&bba).ok();
                 }
             }
@@ -194,8 +193,14 @@ pub(crate) async fn get_monitor_history(
     State(s): State<Arc<AppState>>,
     axum::extract::Query(q): axum::extract::Query<HistoryQuery>,
 ) -> Result<Json<Vec<MonitorStatus>>, ApiError> {
-    let limit = q.limit.unwrap_or(HISTORY_DEFAULT_LIMIT).clamp(1, HISTORY_CAP);
-    let raw = s.redis.lrange_raw(SystemKey::METRICS, 0, limit as isize - 1).await;
+    let limit = q
+        .limit
+        .unwrap_or(HISTORY_DEFAULT_LIMIT)
+        .clamp(1, HISTORY_CAP);
+    let raw = s
+        .redis
+        .lrange_raw(SystemKey::METRICS, 0, limit as isize - 1)
+        .await;
 
     let mut samples = Vec::with_capacity(raw.len());
     for blob in &raw {
@@ -242,7 +247,7 @@ pub async fn collect(data_dir: std::path::PathBuf) -> Result<MonitorStatus, Stri
 /// per-day files live under `{syslog_dir}/system/`. `data_dir` is the root
 /// whose subfolder usage each sample records (`backend.data_dir`).
 pub async fn sample_loop(
-    redis: libs::redis_client::RedisHandle,
+    redis: redis_client::RedisHandle,
     syslog_dir: std::path::PathBuf,
     data_dir: std::path::PathBuf,
 ) {
@@ -293,10 +298,7 @@ pub async fn sample_loop(
 /// Append `status` as a single JSON line to `{log_dir}/YYYY-MM-DD.log`. The
 /// date is derived from the sample's `ts` so a sample taken just after
 /// midnight still lands in the correct day's file.
-async fn append_disk_log(
-    log_dir: &std::path::Path,
-    status: &MonitorStatus,
-) -> std::io::Result<()> {
+async fn append_disk_log(log_dir: &std::path::Path, status: &MonitorStatus) -> std::io::Result<()> {
     use tokio::io::AsyncWriteExt;
 
     let day = chrono::DateTime::from_timestamp(status.ts, 0)
@@ -385,7 +387,15 @@ struct RawDisk {
 /// mounts (`/etc/hosts`, `/etc/hostname`, `/etc/resolv.conf`) and our own app
 /// bind mounts (`/app/...`) show up — the bind from the host even reports a
 /// bogus multi-TB size. Anything under these prefixes is dropped.
-const NOISE_MOUNT_PREFIXES: &[&str] = &["/etc", "/app", "/proc", "/sys", "/dev", "/run", "/var/lib/docker"];
+const NOISE_MOUNT_PREFIXES: &[&str] = &[
+    "/etc",
+    "/app",
+    "/proc",
+    "/sys",
+    "/dev",
+    "/run",
+    "/var/lib/docker",
+];
 
 /// Turn the refreshed `Disks` list into the cleaned `DiskInfo` we surface.
 fn collect_disks(disks: &Disks) -> Vec<DiskInfo> {
@@ -587,9 +597,7 @@ async fn query_unit(unit: &str) -> ServiceInfo {
             "SubState" => sub_state = v.to_string(),
             "LoadState" => load_state = v.to_string(),
             "MainPID" => main_pid = v.parse().unwrap_or(0),
-            "ActiveEnterTimestampMonotonic" => {
-                active_enter_monotonic = v.parse().unwrap_or(0)
-            }
+            "ActiveEnterTimestampMonotonic" => active_enter_monotonic = v.parse().unwrap_or(0),
             _ => {}
         }
     }
@@ -644,16 +652,48 @@ mod tests {
         let bogus_avail = 2_182_847_922_176u64;
 
         let raw = vec![
-            RawDisk { mount: "/".into(), total: root_total, available: root_avail },
-            RawDisk { mount: "/app/syslog".into(), total: bogus_total, available: bogus_avail },
-            RawDisk { mount: "/app/configs".into(), total: bogus_total, available: bogus_avail },
-            RawDisk { mount: "/etc/hosts".into(), total: root_total, available: root_avail },
-            RawDisk { mount: "/etc/hostname".into(), total: root_total, available: root_avail },
-            RawDisk { mount: "/etc/resolv.conf".into(), total: root_total, available: root_avail },
+            RawDisk {
+                mount: "/".into(),
+                total: root_total,
+                available: root_avail,
+            },
+            RawDisk {
+                mount: "/app/syslog".into(),
+                total: bogus_total,
+                available: bogus_avail,
+            },
+            RawDisk {
+                mount: "/app/configs".into(),
+                total: bogus_total,
+                available: bogus_avail,
+            },
+            RawDisk {
+                mount: "/etc/hosts".into(),
+                total: root_total,
+                available: root_avail,
+            },
+            RawDisk {
+                mount: "/etc/hostname".into(),
+                total: root_total,
+                available: root_avail,
+            },
+            RawDisk {
+                mount: "/etc/resolv.conf".into(),
+                total: root_total,
+                available: root_avail,
+            },
             // A genuinely separate data volume — must be kept.
-            RawDisk { mount: "/data".into(), total: 500_000_000_000, available: 100_000_000_000 },
+            RawDisk {
+                mount: "/data".into(),
+                total: 500_000_000_000,
+                available: 100_000_000_000,
+            },
             // A pseudo filesystem with zero total — must be dropped.
-            RawDisk { mount: "/proc/sys".into(), total: 0, available: 0 },
+            RawDisk {
+                mount: "/proc/sys".into(),
+                total: 0,
+                available: 0,
+            },
         ];
 
         let out = dedup_disks(raw);
@@ -664,16 +704,24 @@ mod tests {
         assert_eq!(mounts, vec!["/", "/data"], "got: {mounts:?}");
 
         // No surviving entry reports the bogus multi-TB size.
-        assert!(out.iter().all(|d| d.total_bytes < 1_000_000_000_000), "a TB-scale phantom disk leaked through");
+        assert!(
+            out.iter().all(|d| d.total_bytes < 1_000_000_000_000),
+            "a TB-scale phantom disk leaked through"
+        );
 
         let root = &out[0];
         assert_eq!(root.total_bytes, root_total);
-        assert!((root.used_pct - 24.6).abs() < 0.5, "used_pct ~24.6, got {}", root.used_pct);
+        assert!(
+            (root.used_pct - 24.6).abs() < 0.5,
+            "used_pct ~24.6, got {}",
+            root.used_pct
+        );
     }
 
     #[test]
     fn data_usage_sums_subfolders_and_sorts_largest_first() {
-        let root = std::env::temp_dir().join(format!("datausage-{}-{}", std::process::id(), line!()));
+        let root =
+            std::env::temp_dir().join(format!("datausage-{}-{}", std::process::id(), line!()));
         // small/a.txt = 10 bytes; big/nested/b.bin = 1000 bytes; a loose file
         // directly under root (ignored — we report folders only).
         std::fs::create_dir_all(root.join("small")).unwrap();

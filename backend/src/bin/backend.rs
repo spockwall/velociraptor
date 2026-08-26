@@ -10,16 +10,19 @@
 use anyhow::Result;
 use backend::{router, AppState};
 use clap::Parser;
-use libs::configs::Config;
-use libs::logging::init_logging;
-use libs::redis_client::RedisHandle;
+use configs::Config;
+use logging::init_logging;
+use redis_client::RedisHandle;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tower_http::cors::CorsLayer;
 use tracing::info;
 
 #[derive(Parser, Debug)]
-#[command(name = "backend", about = "HTTP API backend — reads Redis, exposes market data")]
+#[command(
+    name = "backend",
+    about = "HTTP API backend — reads Redis, exposes market data"
+)]
 struct Args {
     #[arg(long, env = "CONFIG_FILE", default_value = "configs/dev/config.yaml")]
     config: String,
@@ -68,7 +71,7 @@ fn resolve_redeem_wallets(cfg: &Config, creds_path: &str) -> Vec<String> {
         .map(|w| w.trim().to_lowercase())
         .filter(|w| !w.is_empty())
         .collect();
-    if let Some(creds) = libs::credentials::PolymarketCredentials::try_load(creds_path) {
+    if let Some(creds) = credentials::PolymarketCredentials::try_load(creds_path) {
         let w = creds
             .funder
             .filter(|f| !f.trim().is_empty())

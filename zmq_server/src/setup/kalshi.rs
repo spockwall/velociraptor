@@ -6,12 +6,10 @@
 //!
 //! See [`super::rolling`] for the lifecycle-shape docstring shared with Polymarket.
 
+use configs::KalshiMarketConfig;
 use connection::{ClientConfig, ClientExecutable};
-use libs::configs::KalshiMarketConfig;
-use libs::credentials::KalshiCredentials;
-use libs::endpoints::kalshi::kalshi;
-use libs::protocol::{ExchangeName, OrderbookSnapshot};
-use libs::redis_client::{keys::RedisKey, RedisHandle};
+use credentials::KalshiCredentials;
+use endpoints::kalshi::kalshi;
 use msg::SystemControl;
 use orderbook::exchanges::kalshi::{
     run_rolling_scheduler as kalshi_rolling, KalshiClient, KalshiSubMsgBuilder,
@@ -19,6 +17,8 @@ use orderbook::exchanges::kalshi::{
 };
 use orderbook::types::stream::StreamMessage;
 use orderbook::{StreamEngine, StreamEngineBus, StreamSystem, StreamSystemConfig};
+use protocol::{ExchangeName, OrderbookSnapshot};
+use redis_client::{keys::RedisKey, RedisHandle};
 use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
@@ -124,7 +124,7 @@ async fn spawn_kalshi_window(
     let window_start: u64 = if interval_secs == 0 {
         0
     } else {
-        let probe = libs::time::now_secs() + 30;
+        let probe = clock::now_secs() + 30;
         (probe / interval_secs) * interval_secs
     };
 
@@ -137,7 +137,7 @@ async fn spawn_kalshi_window(
         // windows clean themselves up via their own watchdog. See
         // `rolling::evict_stale_labels` for the "stale" predicate.
         let series_index = RedisKey::kalshi_series_tickers(&series);
-        let now = libs::time::now_secs();
+        let now = clock::now_secs();
         let current_ticker = vec![ticker.clone()];
         super::rolling::evict_stale_labels(
             &r,

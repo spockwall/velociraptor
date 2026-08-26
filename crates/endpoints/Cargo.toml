@@ -1,0 +1,10 @@
+[package]
+name = "endpoints"
+version = { workspace = true }
+edition = { workspace = true }
+authors = { workspace = true }
+license = { workspace = true }
+description = "Per-exchange REST/WS endpoint constants"
+
+[dependencies]
+

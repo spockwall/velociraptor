@@ -9,14 +9,12 @@
 //! Columns:
 //!   seq, prev_hash, ts_iso, ts_ns, kind, req_id, op, exchange, payload_json
 
-use libs::protocol::orders::{OrderAction, OrderError, OrderResult};
+use crate::ops::audit::{AuditEntry, Payload};
+use protocol::orders::{OrderAction, OrderError, OrderResult};
 use serde::Deserialize;
 
-use crate::ops::audit::{AuditEntry, Payload};
-
 /// Header written exactly once per file (when the file is created).
-pub const CSV_HEADER: &[u8] =
-    b"seq,prev_hash,ts_iso,ts_ns,kind,req_id,op,exchange,payload_json\n";
+pub const CSV_HEADER: &[u8] = b"seq,prev_hash,ts_iso,ts_ns,kind,req_id,op,exchange,payload_json\n";
 
 /// Render `entry` to a single CSV line (terminated with `\n`).
 pub fn render_row(entry: &AuditEntry, ts_iso: &str) -> Result<String, csv::Error> {
@@ -36,12 +34,7 @@ pub fn render_row(entry: &AuditEntry, ts_iso: &str) -> Result<String, csv::Error
             result_kind(result).to_string(),
             String::new(),
         ),
-        Payload::Synthetic { op, .. } => (
-            "synthetic",
-            String::new(),
-            op.clone(),
-            String::new(),
-        ),
+        Payload::Synthetic { op, .. } => ("synthetic", String::new(), op.clone(), String::new()),
     };
     let payload_json = serde_json::to_string(&entry.payload)
         .map_err(|e| csv::Error::from(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
@@ -68,9 +61,7 @@ pub fn render_row(entry: &AuditEntry, ts_iso: &str) -> Result<String, csv::Error
 /// Parse every row of an audit CSV byte buffer into `AuditEntry`s.
 /// Best-effort: a malformed row ends the scan; earlier rows are returned.
 pub fn parse_rows(raw: &[u8]) -> Vec<AuditEntry> {
-    let mut rdr = csv::ReaderBuilder::new()
-        .has_headers(true)
-        .from_reader(raw);
+    let mut rdr = csv::ReaderBuilder::new().has_headers(true).from_reader(raw);
     let mut out = Vec::new();
     for row in rdr.deserialize::<CsvRow>() {
         let Ok(row) = row else { break };
@@ -138,10 +129,8 @@ fn result_kind(r: &Result<OrderResult, OrderError>) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use libs::protocol::orders::{
-        OrderAck, OrderKind, OrderRequest, OrderStatus, PlaceOne, Side, Tif,
-    };
-    use libs::protocol::ExchangeName;
+    use protocol::orders::{OrderAck, OrderKind, OrderRequest, OrderStatus, PlaceOne, Side, Tif};
+    use protocol::ExchangeName;
 
     fn entry_request(seq: u64) -> AuditEntry {
         AuditEntry {
@@ -234,7 +223,7 @@ mod tests {
         assert_eq!(cols[5], "42"); // req_id
         assert_eq!(cols[6], "place"); // op
         assert_eq!(cols[7], "kalshi"); // exchange
-        // payload_json starts with a quote because csv quoted the JSON.
+                                       // payload_json starts with a quote because csv quoted the JSON.
         assert!(cols[8].starts_with('"'));
     }
 
@@ -329,9 +318,7 @@ mod tests {
         let mut buf = CSV_HEADER.to_vec();
         buf.extend_from_slice(good.as_bytes());
         // Append a row with valid CSV shape but invalid payload_json.
-        buf.extend_from_slice(
-            b"1,deadbeef,t,0,synthetic,,bad,,not-json-at-all\n",
-        );
+        buf.extend_from_slice(b"1,deadbeef,t,0,synthetic,,bad,,not-json-at-all\n");
         // And a third otherwise-valid row that we must NOT see (scan stops
         // at the first malformed entry).
         buf.extend_from_slice(render_row(&entry_synthetic(2), "t").unwrap().as_bytes());
@@ -380,12 +367,7 @@ mod tests {
                 "cancel",
             ),
             (CancelAll, "cancel_all"),
-            (
-                CancelMarket {
-                    symbol: "S".into(),
-                },
-                "cancel_market",
-            ),
+            (CancelMarket { symbol: "S".into() }, "cancel_market"),
             (Heartbeat, "heartbeat"),
         ];
         for (action, want_op) in cases {
@@ -409,7 +391,7 @@ mod tests {
 
     #[test]
     fn render_row_result_kinds_cover_all_variants() {
-        use libs::protocol::orders::HeartbeatAck;
+        use protocol::orders::HeartbeatAck;
         let ok_ack = OrderResult::Ack(OrderAck {
             client_oid: "x".into(),
             exchange_oid: "e".into(),
@@ -472,10 +454,7 @@ mod tests {
                 seq: 0,
                 prev_hash: "0".repeat(64),
                 ts_ns: 0,
-                payload: Payload::Response {
-                    req_id: 1,
-                    result,
-                },
+                payload: Payload::Response { req_id: 1, result },
             };
             let line = render_row(&entry, "t").unwrap();
             let cols: Vec<&str> = line.trim_end().splitn(9, ',').collect();

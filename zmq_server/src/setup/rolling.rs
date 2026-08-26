@@ -30,13 +30,11 @@
 //!   - `spawn_deferred_label_registration` (step 3)
 //!   - `spawn_label_watchdog` (step 4)
 //!   - `register_{polymarket,kalshi}_rolling_hooks` (step 5)
-
-use crate::topics::bba::BbaPayload;
-use libs::protocol::{LastTradePrice, OrderbookSnapshot};
-use libs::redis_client::{keys::RedisKey, RedisHandle};
-use orderbook::{StreamEngine, StreamEngineBus, StreamEvent};
-use std::collections::HashMap;
 use msg::SystemControl;
+use orderbook::{StreamEngine, StreamEngineBus, StreamEvent};
+use protocol::{Bba, LastTradePrice, OrderbookSnapshot};
+use redis_client::{keys::RedisKey, RedisHandle};
+use std::collections::HashMap;
 
 /// One label to publish at the boundary.
 ///
@@ -127,7 +125,7 @@ pub(super) fn spawn_deferred_label_registration(
     entries: Vec<LabelRegistration>,
     window_start: u64,
 ) {
-    let now = libs::time::now_secs();
+    let now = clock::now_secs();
     let delay_secs = window_start.saturating_sub(now);
     tokio::spawn(async move {
         if delay_secs > 0 {
@@ -226,7 +224,7 @@ pub(super) struct RollingHookCtx {
 /// keys. Callers must have already filtered out venue-specific drops
 /// (e.g. Polymarket's DOWN-side suppression) — this fn just does the work.
 fn forward_snapshot(ctx: &RollingHookCtx, snap: &OrderbookSnapshot) {
-    if libs::time::now_secs() < ctx.window_start {
+    if clock::now_secs() < ctx.window_start {
         return;
     }
     // Stamp `full_slug` so subscribers on the stable rolling topic
@@ -254,7 +252,7 @@ fn forward_snapshot(ctx: &RollingHookCtx, snap: &OrderbookSnapshot) {
                     .await
             });
         }
-        if let Ok(bba_bytes) = rmp_serde::to_vec_named(&BbaPayload::from(&stamped)) {
+        if let Ok(bba_bytes) = rmp_serde::to_vec_named(&Bba::from(&stamped)) {
             let r1 = r.clone();
             let s1 = slug.clone();
             tokio::spawn(async move { r1.set_bba(exchange, &s1, &bba_bytes).await });
@@ -264,7 +262,7 @@ fn forward_snapshot(ctx: &RollingHookCtx, snap: &OrderbookSnapshot) {
 
 /// Forward one trade: same shape as `forward_snapshot`, list-only writes.
 fn forward_trade(ctx: &RollingHookCtx, trade: &LastTradePrice) {
-    if libs::time::now_secs() < ctx.window_start {
+    if clock::now_secs() < ctx.window_start {
         return;
     }
     // See `forward_snapshot` — stamp `full_slug`, leave `symbol`

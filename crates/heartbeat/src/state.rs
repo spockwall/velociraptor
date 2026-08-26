@@ -1,5 +1,5 @@
-use crate::HearthbeatConfig;
 use crate::metrics::ConnectionMetrics;
+use crate::HearthbeatConfig;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]

@@ -9,12 +9,10 @@
 //!
 //! See [`super::rolling`] for the lifecycle-shape docstring shared with Kalshi.
 
+use configs::PolymarketMarketConfig;
 use connection::{ClientConfig, ClientExecutable};
-use libs::configs::PolymarketMarketConfig;
-use libs::credentials::PolymarketCredentials;
-use libs::endpoints::polymarket as poly_endpoints;
-use libs::protocol::{ExchangeName, OrderbookSnapshot};
-use libs::redis_client::{keys::RedisKey, RedisHandle};
+use credentials::PolymarketCredentials;
+use endpoints::polymarket as poly_endpoints;
 use msg::SystemControl;
 use orderbook::exchanges::polymarket::{
     resolve_assets_with_labels, run_rolling_scheduler as polymarket_rolling,
@@ -25,6 +23,8 @@ use orderbook::types::stream::StreamMessage;
 use orderbook::{
     PolymarketClient, StreamEngine, StreamEngineBus, StreamSystem, StreamSystemConfig,
 };
+use protocol::{ExchangeName, OrderbookSnapshot};
+use redis_client::{keys::RedisKey, RedisHandle};
 use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
@@ -129,7 +129,7 @@ async fn spawn_polymarket_window(
             .next()
             .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or_else(|| {
-                let now = libs::time::now_secs();
+                let now = clock::now_secs();
                 (now / interval_secs) * interval_secs
             })
     };
@@ -146,7 +146,7 @@ async fn spawn_polymarket_window(
         // via their own watchdog. See `rolling::evict_stale_labels` for the
         // "stale" predicate.
         let base_slug_index = RedisKey::polymarket_base_slug_assets(&slug);
-        let now = libs::time::now_secs();
+        let now = clock::now_secs();
         super::rolling::evict_stale_labels(
             &r,
             &base_slug_index,

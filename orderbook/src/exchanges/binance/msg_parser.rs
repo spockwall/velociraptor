@@ -3,11 +3,11 @@ use crate::exchanges::binance::types::{
 };
 use crate::types::stream::StreamMessage;
 use anyhow::Result;
-use msg::MsgParserTrait;
+use clock::now_ns;
 use heartbeat::Beating;
-use libs::protocol::{ExchangeName, LastTradePrice};
-use libs::time::now_ns;
+use msg::MsgParserTrait;
 use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
+use protocol::{ExchangeName, LastTradePrice};
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{error, info};
 
@@ -205,7 +205,7 @@ mod tests {
                 assert_eq!(t.price, 50000.10);
                 assert_eq!(t.size, 0.5);
                 assert_eq!(t.side, "BUY");
-                assert_eq!(t.trade_id, Some(libs::protocol::TradeId::Numeric(12345)));
+                assert_eq!(t.trade_id, Some(protocol::TradeId::Numeric(12345)));
             }
             other => panic!("expected LastTradePrice, got {other:?}"),
         }

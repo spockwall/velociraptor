@@ -4,12 +4,12 @@
 //! `RestOrderClient` trait is the single surface the ZMQ gateway dispatches
 //! against — every `OrderAction` variant maps to exactly one trait method.
 
-use async_trait::async_trait;
-use libs::protocol::orders::{HeartbeatAck, OrderAck, OrderError, OrderStatus, PlaceOne};
-
 pub mod kalshi;
 pub mod polymarket;
 pub mod retry;
+
+use async_trait::async_trait;
+use protocol::orders::{HeartbeatAck, OrderAck, OrderError, OrderStatus, PlaceOne};
 
 /// Resolved target/strike price for one market. Whichever fields the upstream
 /// returns are populated; absent fields are `None`.

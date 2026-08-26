@@ -18,8 +18,8 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::response::Json;
-use libs::redis_client::keys::Executor;
 use redis::AsyncCommands;
+use redis_client::keys::Executor;
 use serde::{Deserialize, Serialize};
 
 use crate::error::ApiError;
@@ -64,7 +64,10 @@ pub(crate) async fn get_control(
         .await
         .map_err(|e| ApiError::Redis(format!("GET {}: {e}", Executor::BACKEND_HEARTBEAT)))?;
 
-    let last_heartbeat_secs = hb.as_deref().and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
+    let last_heartbeat_secs = hb
+        .as_deref()
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(0);
     let deadman_engaged = last_heartbeat_secs > 0
         && (chrono::Utc::now().timestamp() - last_heartbeat_secs) > DEADMAN_THRESHOLD_SECS;
 
