@@ -54,27 +54,41 @@ impl ExchangeName {
         }
     }
 
-    pub fn to_string(&self) -> String {
-        self.to_str().to_string()
-    }
-
-    pub fn from_str(s: &str) -> Option<Self> {
-        match s.to_lowercase().as_str() {
-            "okx" => Some(ExchangeName::Okx),
-            "binance" => Some(ExchangeName::Binance),
-            "binance_spot" => Some(ExchangeName::BinanceSpot),
-            "coinbase" => Some(ExchangeName::Coinbase),
-            "polymarket" => Some(ExchangeName::Polymarket),
-            "hyperliquid" => Some(ExchangeName::Hyperliquid),
-            "kalshi" => Some(ExchangeName::Kalshi),
-            _ => None,
-        }
-    }
 }
 
 impl fmt::Display for ExchangeName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.to_str())
+        f.write_str(self.to_str())
+    }
+}
+
+/// Error returned when parsing an unrecognised exchange name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownExchange(pub String);
+
+impl fmt::Display for UnknownExchange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "unknown exchange name: {:?}", self.0)
+    }
+}
+
+impl std::error::Error for UnknownExchange {}
+
+/// Case-insensitive parse of the wire spelling (`"kalshi"`, `"binance_spot"`, …).
+impl std::str::FromStr for ExchangeName {
+    type Err = UnknownExchange;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_lowercase().as_str() {
+            "okx" => Ok(ExchangeName::Okx),
+            "binance" => Ok(ExchangeName::Binance),
+            "binance_spot" => Ok(ExchangeName::BinanceSpot),
+            "coinbase" => Ok(ExchangeName::Coinbase),
+            "polymarket" => Ok(ExchangeName::Polymarket),
+            "hyperliquid" => Ok(ExchangeName::Hyperliquid),
+            "kalshi" => Ok(ExchangeName::Kalshi),
+            other => Err(UnknownExchange(other.to_string())),
+        }
     }
 }
 

@@ -128,7 +128,7 @@ impl StreamEngine {
                             info!("Creating new orderbook for {key}");
                             Arc::new(Orderbook::new(
                                 update.symbol.clone(),
-                                update.exchange.clone(),
+                                update.exchange,
                             ))
                         });
 

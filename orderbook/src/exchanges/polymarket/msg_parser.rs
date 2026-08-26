@@ -216,7 +216,7 @@ impl PolymarketMessageParser {
             symbol,
             ex_timestamp,
             recv_timestamp,
-            exchange: self.exchange_name.clone(),
+            exchange: self.exchange_name,
         })])
     }
 
@@ -274,7 +274,7 @@ impl PolymarketMessageParser {
                 symbol: change.asset_id.clone(),
                 ex_timestamp,
                 recv_timestamp,
-                exchange: self.exchange_name.clone(),
+                exchange: self.exchange_name,
             }));
         }
 

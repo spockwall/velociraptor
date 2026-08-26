@@ -68,7 +68,7 @@ pub fn spawn_connection(
     message_tx: mpsc::UnboundedSender<StreamMessage>,
     system_control: SystemControl,
 ) -> tokio::task::JoinHandle<()> {
-    let exchange_name = exchange_config.exchange.clone();
+    let exchange_name = exchange_config.exchange;
 
     info!("Starting connection for {exchange_name}");
 

@@ -196,7 +196,7 @@ impl OkxMessageParser {
             ex_timestamp,
             recv_timestamp,
             symbol,
-            exchange: self.exchange_name.clone(),
+            exchange: self.exchange_name,
         })
     }
 }

@@ -16,8 +16,8 @@ impl BinanceClient {
         message_tx: UnboundedSender<StreamMessage>,
         system_control: SystemControl,
     ) -> Self {
-        let exchange = config.exchange.clone();
-        let message_parser = BinanceMessageParser::with_exchange(exchange.clone());
+        let exchange = config.exchange;
+        let message_parser = BinanceMessageParser::with_exchange(exchange);
 
         let inner = ClientBase::new(
             config,

@@ -37,7 +37,7 @@ pub fn render_row(entry: &AuditEntry, ts_iso: &str) -> Result<String, csv::Error
         Payload::Synthetic { op, .. } => ("synthetic", String::new(), op.clone(), String::new()),
     };
     let payload_json = serde_json::to_string(&entry.payload)
-        .map_err(|e| csv::Error::from(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
+        .map_err(|e| csv::Error::from(std::io::Error::other(e)))?;
     wtr.write_record(&[
         entry.seq.to_string(),
         entry.prev_hash.clone(),
@@ -49,12 +49,9 @@ pub fn render_row(entry: &AuditEntry, ts_iso: &str) -> Result<String, csv::Error
         exchange,
         payload_json,
     ])?;
-    let bytes = wtr.into_inner().map_err(|e| {
-        csv::Error::from(std::io::Error::new(
-            std::io::ErrorKind::Other,
-            e.to_string(),
-        ))
-    })?;
+    let bytes = wtr
+        .into_inner()
+        .map_err(|e| csv::Error::from(std::io::Error::other(e)))?;
     Ok(String::from_utf8(bytes).expect("csv produces utf-8"))
 }
 

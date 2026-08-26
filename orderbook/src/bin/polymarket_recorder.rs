@@ -36,7 +36,7 @@ use recorder::format::{SnapshotRecord, TradeRecord};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tracing::{error, info, warn};
@@ -129,14 +129,14 @@ fn spawn_compress(path: PathBuf, level: i32) {
 
 // ── Window file paths ─────────────────────────────────────────────────────────
 
-fn window_dir(base_path: &PathBuf, slug: &str, win_start_secs: u64) -> Option<(PathBuf, String)> {
+fn window_dir(base_path: &Path, slug: &str, win_start_secs: u64) -> Option<(PathBuf, String)> {
     let win_start: DateTime<Utc> = Utc.timestamp_opt(win_start_secs as i64, 0).single()?;
     let date_str = win_start.format("%Y-%m-%d").to_string();
     Some((base_path.join(slug).join(&date_str), date_str))
 }
 
 fn snapshot_path(
-    base_path: &PathBuf,
+    base_path: &Path,
     slug: &str,
     win_start_secs: u64,
     win_end_secs: u64,
@@ -151,7 +151,7 @@ fn snapshot_path(
 }
 
 fn trade_path(
-    base_path: &PathBuf,
+    base_path: &Path,
     slug: &str,
     win_start_secs: u64,
     win_end_secs: u64,

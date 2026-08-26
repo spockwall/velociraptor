@@ -213,7 +213,7 @@ where
                             if self.hearthbeat_manager.is_stable_connection() {
                                 let stats = self.hearthbeat_manager.get_stats();
                                 // Every 20 pings for stable connections
-                                if stats.total_pings % 20 == 0 {
+                                if stats.total_pings.is_multiple_of(20) {
                                     info!("{} connection stats: {}", self.exchange_name, stats.format_summary());
                                 }
                             }

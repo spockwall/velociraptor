@@ -235,7 +235,7 @@ async fn main() -> anyhow::Result<()> {
     info!("shutdown: SIGINT received");
     watcher_shutdown.store(true, Ordering::Relaxed);
     let unresolved = drain(shutdown, audit, Duration::from_secs(5)).await;
-    let _ = gateway_handle.abort();
+    gateway_handle.abort();
 
     if unresolved > 0 {
         std::process::exit(1);

@@ -6,6 +6,7 @@
 //! # Adding a new market-data type
 //! 1. Add a variant to [`MarketTopic`] wrapping the new payload struct.
 //! 2. Implement `topic()` and `encode()` for that variant.
+//! 
 //! Done — the server dispatch loop needs no changes.
 
 use super::Topic;

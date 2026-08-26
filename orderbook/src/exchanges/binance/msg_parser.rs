@@ -35,7 +35,7 @@ impl BinanceMessageParser {
         // (the side that crossed the book) was the seller.
         let side = if ev.buyer_is_maker { "SELL" } else { "BUY" }.to_string();
         Some(StreamMessage::LastTradePrice(LastTradePrice {
-            exchange: self.exchange_name.clone(),
+            exchange: self.exchange_name,
             symbol: ev.symbol.to_lowercase(),
             // Static exchange — no rolling window.
             full_slug: None,
@@ -123,7 +123,7 @@ impl BinanceMessageParser {
             symbol,
             ex_timestamp,
             recv_timestamp,
-            exchange: self.exchange_name.clone(),
+            exchange: self.exchange_name,
         }))
     }
 }
@@ -162,7 +162,7 @@ impl MsgParserTrait for BinanceMessageParser {
             if let (Some(stream_s), Some(_)) = (stream.as_str(), data.as_object()) {
                 let symbol = stream_s.split('@').next().unwrap_or("").to_string();
                 let mut inner = data.clone();
-                if symbol.len() > 0 {
+                if !symbol.is_empty() {
                     if let Some(obj) = inner.as_object_mut() {
                         obj.entry("s".to_string())
                             .or_insert_with(|| serde_json::Value::String(symbol.to_uppercase()));

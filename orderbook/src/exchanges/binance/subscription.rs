@@ -8,7 +8,6 @@
 ///     .build();
 /// // {"method":"SUBSCRIBE","params":["btcusdt@depth20@100ms","ethusdt@depth20@100ms"],"id":1}
 /// ```
-
 pub struct BinanceSubMsgBuilder {
     params: Vec<String>,
 }

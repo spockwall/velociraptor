@@ -1,4 +1,4 @@
-/// ANSI escape code primitives — colors, cursor movement, line erasure.
+//! ANSI escape code primitives — colors, cursor movement, line erasure.
 
 // ── Colors / styles ───────────────────────────────────────────────────────────
 

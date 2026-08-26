@@ -330,7 +330,7 @@ impl KalshiMessageParser {
             symbol,
             ex_timestamp,
             recv_timestamp,
-            exchange: self.exchange_name.clone(),
+            exchange: self.exchange_name,
         })])
     }
 
@@ -401,7 +401,7 @@ impl KalshiMessageParser {
             symbol,
             ex_timestamp,
             recv_timestamp,
-            exchange: self.exchange_name.clone(),
+            exchange: self.exchange_name,
         })])
     }
 

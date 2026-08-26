@@ -121,12 +121,9 @@ async fn spawn_kalshi_window(
     // Pre-start runs ~10s before the current window closes, so `now` is
     // still inside the previous window — adding +30s lands us safely in
     // the new window for the snap. window_start = the next :00/:15/:30/:45.
-    let window_start: u64 = if interval_secs == 0 {
-        0
-    } else {
-        let probe = clock::now_secs() + 30;
-        (probe / interval_secs) * interval_secs
-    };
+    let window_start: u64 = (clock::now_secs() + 30)
+        .checked_div(interval_secs)
+        .map_or(0, |windows| windows * interval_secs);
 
     // Persist ticker → {series, ticker, window_start, interval_secs} for the backend.
     if let Some(r) = redis.clone() {

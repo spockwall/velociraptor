@@ -34,7 +34,7 @@ impl Orderbook {
     pub fn new(symbol: String, exchange: ExchangeName) -> Self {
         Self {
             symbol,
-            exchange: exchange.clone(),
+            exchange,
             last_ex_timestamp: 0,
             last_recv_timestamp: clock::now_ns(),
             sequence: 0,
@@ -345,7 +345,7 @@ impl Orderbook {
 
         bid_fair /= bid_volume;
         ask_fair /= ask_volume;
-        return (bid_fair + ask_fair) / 2.0;
+        (bid_fair + ask_fair) / 2.0
     }
 
     /// Calculates the weighted mid-price considering the quantities of the best bid and ask.

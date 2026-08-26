@@ -17,6 +17,7 @@
 //! every [`SAMPLE_INTERVAL`] collects a [`MonitorStatus`] and:
 //!   1. LPUSH-es it (msgpack) onto the capped Redis list [`System::METRICS`],
 //!   2. appends it as one JSON line to `{logging.dir}/system/YYYY-MM-DD.log`.
+//! 
 //! `GET /api/monitor/history` reads the Redis list back. The disk log is the
 //! durable record (Redis is capped + volatile).
 
@@ -512,7 +513,7 @@ fn collect_data_usage(data_dir: &std::path::Path) -> Vec<DataDirUsage> {
         })
         .collect();
 
-    out.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+    out.sort_by_key(|b| std::cmp::Reverse(b.size_bytes));
     out
 }
 

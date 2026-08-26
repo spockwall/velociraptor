@@ -290,11 +290,9 @@ fn trailing_timestamp(slug: &str) -> Option<u64> {
 /// Choose a panel width that fits the terminal, shared across all panels.
 fn panel_width(term_cols: usize, n_panels: usize) -> usize {
     // Try to fit all panels side by side, with a 2-char gap, min 60, max 120.
-    let ideal = if n_panels == 0 {
-        term_cols.min(120)
-    } else {
-        ((term_cols + 2) / n_panels).saturating_sub(2)
-    };
+    let ideal = (term_cols + 2)
+        .checked_div(n_panels)
+        .map_or(term_cols.min(120), |w| w.saturating_sub(2));
     ideal.clamp(60, 120)
 }
 

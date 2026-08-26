@@ -3,7 +3,7 @@ use protocol::OrderbookSnapshot;
 use tracing::debug;
 
 pub fn log_orderbook_bba(key: &str, book: &Orderbook) {
-    if book.sequence % 100 != 0 {
+    if !book.sequence.is_multiple_of(100) {
         return;
     }
     if let (Some(bid), Some(ask)) = (book.best_bid(), book.best_ask()) {
@@ -23,7 +23,7 @@ pub fn log_orderbook_bba(key: &str, book: &Orderbook) {
 pub fn snapshot_from(book: &Orderbook, depth: usize) -> OrderbookSnapshot {
     let (bids, asks) = book.depth(depth);
     OrderbookSnapshot {
-        exchange: book.exchange.clone(),
+        exchange: book.exchange,
         symbol: book.symbol.clone(),
         full_slug: None,
         sequence: book.sequence,
