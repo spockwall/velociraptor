@@ -199,7 +199,7 @@ Subscribers connect with no filter (receive all). Frame: `[topic_bytes, msgpack_
 | Module | Types |
 |---|---|
 | `mod.rs` | `ExchangeName`, `OrderbookSnapshot`, `PriceLevelTuple` |
-| `events.rs` | `UserEvent`, `EventKind` |
+| `events.rs` | `UserEvent` |
 | `orders.rs` | `OrderRequest`, `OrderResponse`, `OrderAction`, `OrderResult`, `OrderError`, `OrderAck`, `HeartbeatAck`, `PlaceOne`, `Side`, `OrderKind`, `Tif`, `OrderStatus` |
 | `control.rs` | `ControlMessage` |
 

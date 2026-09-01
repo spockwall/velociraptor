@@ -145,3 +145,21 @@ backend:
 ## Backend heartbeat
 
 Backend writes `executor:backend_heartbeat` unix-secs every 5s. Executor's dead-man fires if stale >30s — see `velociraptor-executor`.
+
+## Kalshi portfolio proxy (`/api/kalshi/portfolio/:section`)
+
+Authenticated read-only proxy to Kalshi's portfolio REST API — the backend
+signs each request (RSA-PSS via `credentials::kalshi`, signature covers only
+the bare path so the query string is forwarded untouched) and returns
+Kalshi's JSON verbatim. Handler: `backend/src/routes/kalshi_portfolio.rs`.
+
+Sections → Kalshi paths: `balance`, `fills`, `positions`, `settlements`,
+`deposits`, `withdrawals` → `/portfolio/<section>`; `target-allocation` →
+`/portfolio/target_balance_allocation`.
+
+Credentials: `--kalshi-credentials` (env `KALSHI_CREDENTIALS_FILE`, default
+`credentials/dev/kalshi.yaml`). Absent file/section → routes answer 503,
+startup still succeeds. Unknown section → 404.
+
+Frontend: `/profile/kalshi` (KalshiPortfolio.tsx) renders it; a
+ProfileToggle switches between `/pm-explorer` (Polymarket) and this page.
