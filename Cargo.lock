@@ -1006,6 +1006,7 @@ dependencies = [
  "configs",
  "credentials",
  "dotenvy",
+ "endpoints",
  "logging",
  "protocol",
  "redis",

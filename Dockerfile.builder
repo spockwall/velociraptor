@@ -33,12 +33,25 @@ RUN apt-get update \
 # ── 2. Plan — cargo-chef recipe.json from the manifests ────────────────────
 FROM chef-base AS planner
 COPY Cargo.toml Cargo.lock ./
-COPY libs/Cargo.toml       libs/Cargo.toml
 COPY orderbook/Cargo.toml  orderbook/Cargo.toml
 COPY recorder/Cargo.toml   recorder/Cargo.toml
 COPY executor/Cargo.toml   executor/Cargo.toml
 COPY backend/Cargo.toml    backend/Cargo.toml
 COPY zmq_server/Cargo.toml zmq_server/Cargo.toml
+COPY crates/clock/Cargo.toml         crates/clock/Cargo.toml
+COPY crates/configs/Cargo.toml       crates/configs/Cargo.toml
+COPY crates/connection/Cargo.toml    crates/connection/Cargo.toml
+COPY crates/constants/Cargo.toml     crates/constants/Cargo.toml
+COPY crates/credentials/Cargo.toml   crates/credentials/Cargo.toml
+COPY crates/endpoints/Cargo.toml     crates/endpoints/Cargo.toml
+COPY crates/heartbeat/Cargo.toml     crates/heartbeat/Cargo.toml
+COPY crates/logging/Cargo.toml       crates/logging/Cargo.toml
+COPY crates/msg/Cargo.toml           crates/msg/Cargo.toml
+COPY crates/orderbook/Cargo.toml     crates/orderbook/Cargo.toml
+COPY crates/protocol/Cargo.toml      crates/protocol/Cargo.toml
+COPY crates/redis-client/Cargo.toml  crates/redis-client/Cargo.toml
+COPY crates/stream-engine/Cargo.toml crates/stream-engine/Cargo.toml
+COPY crates/terminal/Cargo.toml      crates/terminal/Cargo.toml
 # `cargo chef prepare` doesn't need source bodies, just enough of a layout
 # that each manifest's package + targets resolve. We stub:
 #   - `src/lib.rs` for every crate (the implicit lib target)
@@ -49,13 +62,22 @@ COPY zmq_server/Cargo.toml zmq_server/Cargo.toml
 # with the package name and collide with explicit `[[bin]]` entries (e.g.
 # the executor crate would gain a duplicate `executor` binary).
 RUN mkdir -p \
-        libs/src orderbook/src recorder/src executor/src backend/src zmq_server/src \
+        orderbook/src recorder/src executor/src backend/src zmq_server/src \
+        crates/clock/src crates/configs/src crates/connection/src \
+        crates/constants/src crates/credentials/src crates/endpoints/src \
+        crates/heartbeat/src crates/logging/src crates/msg/src \
+        crates/orderbook/src crates/protocol/src crates/redis-client/src \
+        crates/stream-engine/src crates/terminal/src \
         orderbook/src/bin executor/src/bin backend/src/bin zmq_server/src/bin \
- && for c in libs orderbook recorder executor backend zmq_server; do \
+ && for c in \
+        orderbook recorder executor backend zmq_server \
+        crates/clock crates/configs crates/connection crates/constants \
+        crates/credentials crates/endpoints crates/heartbeat crates/logging \
+        crates/msg crates/orderbook crates/protocol crates/redis-client \
+        crates/stream-engine crates/terminal; do \
         : > $c/src/lib.rs; \
     done \
  && for b in \
-        orderbook/src/bin/price_to_beat_backfill.rs \
         orderbook/src/bin/price_to_beat_fetcher.rs \
         orderbook/src/bin/asset_id_fetcher.rs \
         executor/src/bin/executor.rs \
@@ -76,7 +98,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # ── 4. Build — bring in real source, link the bins ─────────────────────────
 FROM cooker AS build
 COPY Cargo.toml Cargo.lock ./
-COPY libs       libs
+COPY crates     crates
 COPY orderbook  orderbook
 COPY recorder   recorder
 COPY executor   executor
