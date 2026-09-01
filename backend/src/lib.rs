@@ -64,6 +64,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/api/kalshi/markets",
             get(routes::markets::get_kalshi_markets),
         )
+        .route(
+            "/api/kalshi/portfolio/:section",
+            get(routes::kalshi_portfolio::get_portfolio),
+        )
         .route("/api/events/fills", get(routes::events::get_fills))
         .route("/api/events/orders", get(routes::events::get_orders))
         .route(

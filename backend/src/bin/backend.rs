@@ -36,6 +36,16 @@ struct Args {
         default_value = "credentials/dev/polymarket.yaml"
     )]
     polymarket_credentials: String,
+
+    /// Credentials file with a `kalshi:` section, used by the
+    /// `/api/kalshi/portfolio/*` proxy routes. Absent file/section just
+    /// means those routes answer 503.
+    #[arg(
+        long,
+        env = "KALSHI_CREDENTIALS_FILE",
+        default_value = "credentials/dev/kalshi.yaml"
+    )]
+    kalshi_credentials: String,
 }
 
 #[tokio::main]
@@ -136,9 +146,19 @@ async fn run(cfg: Config, args: &Args) -> Result<()> {
         }
     }
 
+    let kalshi = credentials::kalshi::KalshiCredentials::try_load(&args.kalshi_credentials);
+    match &kalshi {
+        Some(_) => info!("Kalshi portfolio proxy enabled ({})", args.kalshi_credentials),
+        None => info!(
+            creds = %args.kalshi_credentials,
+            "Kalshi credentials absent — /api/kalshi/portfolio/* will answer 503"
+        ),
+    }
+
     let state = Arc::new(AppState {
         redis,
         gamma,
+        kalshi,
         data_dir: std::path::PathBuf::from(&cfg.backend.data_dir),
     });
     // Per-route-group HTTP tracing is configured in `router()` (orderbook

@@ -2,6 +2,7 @@
 //!
 //! Each variant maps to a specific HTTP status:
 //!   - `NotFound`   → 404
+//!   - `Unavailable` → 503 (required upstream integration not configured)
 //!   - `BadRequest` → 400 (client sent a malformed / unknown request)
 //!   - `Decode`     → 500 (we got bytes back but couldn't parse them)
 //!   - `Redis`      → 500 (Redis itself errored)
@@ -15,6 +16,8 @@ use serde::Serialize;
 
 pub enum ApiError {
     NotFound(String),
+    /// A required upstream integration is not configured → 503.
+    Unavailable(String),
     BadRequest(String),
     Decode(String),
     Redis(String),
@@ -30,6 +33,7 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, msg) = match self {
             ApiError::NotFound(m) => (StatusCode::NOT_FOUND, m),
+            ApiError::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, m),
             ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
             ApiError::Decode(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),
             ApiError::Redis(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),

@@ -414,6 +414,89 @@ export interface PmMarketMetrics {
     [k: string]: unknown;
 }
 
+
+// ── Kalshi portfolio (authenticated, proxied via `/api/kalshi/portfolio/*`) ──
+
+export interface KalshiBalance {
+    /** Cash balance in cents. */
+    balance: number;
+    /** Cash balance as a fixed-point dollar string, e.g. "123.45". */
+    balance_dollars: string;
+    /** Total portfolio value in cents (cash + positions). */
+    portfolio_value: number;
+    updated_ts: number;
+    balance_breakdown?: { exchange_index: number; balance: string }[] | null;
+}
+
+export interface KalshiPortfolioFill {
+    fill_id: string;
+    trade_id: string;
+    order_id: string;
+    ticker: string;
+    market_ticker?: string;
+    outcome_side?: string; // yes | no
+    book_side?: string; // bid | ask
+    count_fp: string;
+    yes_price_dollars: string;
+    no_price_dollars: string;
+    is_taker: boolean;
+    fee_cost?: string;
+    created_time?: string; // RFC3339
+    ts?: number; // unix seconds
+    exchange_index?: number;
+}
+
+export interface KalshiMarketPosition {
+    ticker: string;
+    exchange_index?: number;
+    total_traded_dollars: string;
+    position_fp: string;
+    market_exposure_dollars: string;
+    realized_pnl_dollars: string;
+    fees_paid_dollars: string;
+    last_updated_ts?: string;
+}
+
+export interface KalshiEventPosition {
+    event_ticker: string;
+    total_cost_dollars: string;
+    total_cost_shares_fp?: string;
+    event_exposure_dollars: string;
+    realized_pnl_dollars: string;
+    fees_paid_dollars: string;
+}
+
+export interface KalshiSettlement {
+    ticker: string;
+    event_ticker?: string;
+    market_result: string; // yes | no | scalar
+    yes_count_fp: string;
+    yes_total_cost_dollars: string;
+    no_count_fp: string;
+    no_total_cost_dollars: string;
+    /** Cents credited at settlement. */
+    revenue: number;
+    settled_time: string; // RFC3339
+    fee_cost?: string;
+    value?: number | null;
+}
+
+/** Deposits and withdrawals share this shape. */
+export interface KalshiTransfer {
+    id: string;
+    status: string; // pending | applied | failed | returned
+    type: string; // ach | wire | crypto | debit | apm
+    amount_cents: number;
+    fee_cents: number;
+    created_ts: number;
+    finalized_ts?: number | null;
+}
+
+export interface KalshiAllocation {
+    exchange_index: number;
+    percent: number;
+}
+
 export const api = {
     health: () => get<{ ok: boolean }>("/health"),
 
@@ -429,7 +512,30 @@ export const api = {
 
     polymarketMarkets: () => get<PolymarketMarket[]>(`${BASE}/polymarket/markets`),
 
-    kalshiMarkets: () => get<KalshiMarket[]>(`${BASE}/kalshi/markets`),
+        kalshiMarkets: () => get<KalshiMarket[]>(`${BASE}/kalshi/markets`),
+
+    // Kalshi portfolio — our own account, signed by the backend proxy.
+    kalshiBalance: () => get<KalshiBalance>(`${BASE}/kalshi/portfolio/balance`),
+    kalshiPortfolioFills: (limit = 100) =>
+        get<{ fills: KalshiPortfolioFill[]; cursor?: string }>(`${BASE}/kalshi/portfolio/fills?limit=${limit}`),
+    kalshiPositions: (limit = 100) =>
+        get<{
+            market_positions: KalshiMarketPosition[];
+            event_positions: KalshiEventPosition[];
+            cursor?: string;
+        }>(`${BASE}/kalshi/portfolio/positions?limit=${limit}`),
+    kalshiSettlements: (limit = 100) =>
+        get<{ settlements: KalshiSettlement[]; cursor?: string }>(
+            `${BASE}/kalshi/portfolio/settlements?limit=${limit}`,
+        ),
+    kalshiDeposits: (limit = 100) =>
+        get<{ deposits: KalshiTransfer[]; cursor?: string }>(`${BASE}/kalshi/portfolio/deposits?limit=${limit}`),
+    kalshiWithdrawals: (limit = 100) =>
+        get<{ withdrawals: KalshiTransfer[]; cursor?: string }>(
+            `${BASE}/kalshi/portfolio/withdrawals?limit=${limit}`,
+        ),
+    kalshiTargetAllocation: () =>
+        get<{ allocations: KalshiAllocation[] }>(`${BASE}/kalshi/portfolio/target-allocation`),
 
     fills: (limit = 50) => get<UserEvent[]>(`${BASE}/events/fills?limit=${limit}`),
 

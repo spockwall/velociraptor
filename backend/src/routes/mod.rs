@@ -2,6 +2,7 @@
 
 pub mod control;
 pub mod events;
+pub mod kalshi_portfolio;
 pub mod logs;
 pub mod markets;
 pub mod monitor;

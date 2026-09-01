@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ExternalLink, RefreshCw, Search, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import Card from "../../components/Card";
+import ProfileToggle from "../../components/ProfileToggle";
 import { api } from "../../lib/api";
 import type {
     PmActivity,
@@ -158,6 +159,7 @@ export default function Explorer() {
         <div className="p-5 lg:px-8 w-full max-w-7xl mx-auto space-y-5">
             {/* ── search header ── */}
             <div className="flex flex-col gap-3">
+                <ProfileToggle active="polymarket" />
                 <form
                     className="flex items-center gap-2"
                     onSubmit={(e) => {
