@@ -152,7 +152,7 @@ req.send(msgpack.packb({
 response = msgpack.unpackb(req.recv(), raw=False)
 ```
 
-`OrderAction` variants: `place`, `place_batch`, `update`, `cancel`, `cancel_all`, `cancel_market`, `heartbeat`. `heartbeat` is the **dead-man switch ping** — if the executor goes too long without one, it auto-cancels every open order. Full action schemas and `OrderError` variants live in `velociraptor-zmq-protocol`; REST mapping per exchange and risk gates live in `velociraptor-executor`.
+`OrderAction` variants: `place`, `place_batch`, `update`, `cancel`, `cancel_all`, `cancel_market`, `heartbeat`. `heartbeat` returns a static `heartbeat_ok` (`next_due_ms = u64::MAX`); the executor does **not** track missed heartbeats or auto-cancel. `tif: IOC` maps to Polymarket `FAK` (partial fill, remainder cancelled) and Kalshi `immediate_or_cancel`. Full action schemas and `OrderError` variants live in `velociraptor-zmq-protocol`; REST mapping per exchange and risk gates live in `velociraptor-executor`.
 
 ---
 

@@ -132,14 +132,18 @@ for line in sys.stdin.buffer:
 
 ### 4. Executor control plane — written by `backend`, watched by `executor`
 
-The executor's watcher task (`executor/src/control/mod.rs::run_watcher`) polls four keys every 250ms. The backend (or any operator) writes to them to engage kill-switch / cancel-all behaviors.
+The executor's watcher task (`executor/src/control/mod.rs::run_watcher`) polls these keys every 250ms. The backend (or any operator) writes to them to engage kill-switch / cancel-all behaviors.
+
+> **Current state.** `Executor::handle_request` has its gate step commented out (debug bypass), so `kill_switch`, `kill_switch:{exchange}`, `pause` and the dead-man flag are tracked but **do not block orders**. `cancel_all` and `reload_config` still work because the watcher acts on them directly. Several executors on one Redis share these keys; `cancel_all` is consumed by whichever polls first.
 
 | Key | Type | Value | Writer | Reader |
 |---|---|---|---|---|
-| `executor:kill_switch` | string | `"1"` = engaged, anything else = off | manual / backend | executor (polls @ 250ms) |
+| `executor:kill_switch` | string | `"1"` = engaged, anything else = off. Blocks new orders only; never cancels resting orders | manual / backend | executor (polls @ 250ms) |
+| `executor:pause` | string | `"1"` = block new orders (same effect as kill, separate signal) | manual / backend | executor |
+| `executor:reload_config` | string | `"1"` = one-shot: reload `risk.yaml`, then `DEL` | manual / backend | executor |
 | `executor:kill_switch:{exchange}` | string | `"1"` = engaged for one exchange (e.g. `executor:kill_switch:polymarket`) | manual / backend | executor |
 | `executor:cancel_all` | string | `"1"` = one-shot trigger. Executor fires `cancel_all` on every client and `DEL`s the key after | manual / backend | executor |
-| `executor:backend_heartbeat` | string | unix seconds. Stale > 30s ⇒ executor auto-engages local kill | backend (should be every 5s — not wired today) | executor |
+| `executor:backend_heartbeat` | string | unix seconds. Stale > 30s ⇒ `deadman_engaged` (blocks new orders, cancels nothing) | **none** — backend only reads it | executor |
 | `executor:log` | **stream** | XADD entries `{payload: msgpack(AuditEntry)}`, MAXLEN ~ `executor.audit_stream_cap` (default 100k) | executor `AuditSink` on every request/response/synthetic event | external tooling (XRANGE / XREAD) |
 | `executor:kill_switch_chan` | (reserved — no live publishers / subscribers) | — | — | — |
 
@@ -148,7 +152,7 @@ The executor crate-internal flags (`ControlState::kill_switch`, `per_exchange_ki
 **Operator examples:**
 
 ```bash
-# Engage global kill — every Place rejected until you DEL it.
+# Engage global kill — every Place rejected until you DEL it (once the gate is restored).
 redis-cli SET executor:kill_switch 1
 
 # Polymarket-only kill.

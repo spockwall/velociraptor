@@ -561,6 +561,6 @@ Every executor-facing tool lives inside this package. The standalone scripts tha
 ## Known limitations
 
 - Every strategy currently quotes **buy** on the Polymarket UP side only. To test the sell path, change `side="buy"` in the relevant strategy file.
-- No startup reconciliation against `GET /api/orders` — orders left from a previous engine run aren't tracked. Fire the executor's kill switch to clear them: `docker compose exec redis redis-cli SET executor:cancel_all 1`.
+- No startup reconciliation — orders left from a previous engine run aren't tracked. Velociraptor exposes no open-orders query: there is no `get_orders` `OrderAction` and no `GET /api/orders` route (`/api/events/orders` is order-update history, not open orders). Clear leftovers with the cancel-all trigger, `docker compose exec redis redis-cli SET executor:cancel_all 1`, which cancels **every** order on the account, including other strategies on the same wallet. (The kill switch only blocks new orders and does not cancel.)
 - Geoblock applies: the executor process must egress from a Polymarket-allowed region. If running natively, your host VPN covers it; if running in docker, the container is on the bridge network and needs a VPN sidecar (see repo root README troubleshooting).
 - Trading strategies operate on **one** Polymarket window per process. This is intentional (simpler dispatcher, no in-process strategy fan-out) — run multiple processes for multiple markets.

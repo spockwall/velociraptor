@@ -39,7 +39,7 @@ cargo check --workspace
 make builder
 make build              # builds shared builder + thin runtime images
 make up LABEL=prod      # production stack  (live CLOB, risk gate ON)
-make up LABEL=dev       # dev stack         (testnet, risk gate OFF) — also the default
+make up LABEL=dev       # dev stack         (dev wallet, risk gate OFF) — also the default
 make logs
 make down
 
@@ -55,7 +55,7 @@ cargo run --bin orderbook_recorder --release    # --config configs/dev/recorder.
 cd frontend && npm run dev
 ```
 
-**Dev vs prod.** `dev` runs against the Polymarket testnet with the pre-trade risk gate **off** and verbose logging; `prod` runs the live CLOB with the risk gate **on** and `info` logging. The two differ only in `configs/<env>/` and `credentials/<env>/` — same binaries, same code.
+**Dev vs prod.** `dev` uses the dev wallet, `polymarket_env: "testnet"` and the pre-trade risk gate **off** with verbose logging; `prod` uses the prod wallet, the live CLOB and the risk gate **on** with `info` logging. **Dev is not a no-funds sandbox:** `testnet` only switches the CLOB base URL to `clob-v2.polymarket.com`, orders are still signed for Polygon mainnet (chain 137), and Kalshi always targets the production `external-api`. Treat dev orders as real money. The two differ only in `configs/<env>/` and `credentials/<env>/` — same binaries, same code.
 
 **Risk gate.** It's a standalone file the executor loads as the *sibling* of its `--config` (e.g. `configs/dev/config.yaml` → `configs/dev/risk.yaml`). Edit it and `SET executor:reload_config 1` (or click "reload risk" in the UI) to hot-reload without a restart. Prod ships `enabled: true`; dev ships off.
 

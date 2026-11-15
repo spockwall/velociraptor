@@ -9,6 +9,17 @@ Order-side counterpart to `orderbook_server`. Accepts msgpack `OrderRequest` fra
 
 For the wire types see `velociraptor-zmq-protocol`.
 
+> **Current state (debug bypass).** `Executor::handle_request`
+> (`executor/src/executor.rs`) has steps 2–7 commented out, marked
+> "TEMPORARY". A request goes **decode → dispatch** with no audit write, no
+> idempotency replay, no kill / pause / dead-man gate, and no pre-trade risk.
+> The gate, risk and audit sections below describe the code that exists but is
+> **not on the request path** until that block is restored. Only the Redis
+> watcher (`executor:cancel_all`, `executor:reload_config`) acts independently.
+
+Ports are set by `executor.router_endpoint` / `executor.metrics_addr` in
+`configs/<env>/config.yaml`; docker-compose publishes them on `127.0.0.1` only.
+
 ## Ports
 
 | Service | Port | Protocol | Notes |
@@ -63,22 +74,37 @@ Kalshi conventions (`executor/src/rest/kalshi.rs`):
   `OrderKind::Market` sends an aggressive limit at the worst-acceptable price
   (`0.99` buy / `0.01` sell — the in-range extremes; `1.00`/`0.00` are rejected
   `invalid_price`) with IOC/FOK, so it crosses and fills immediately.
-- **Polymarket:** decimal token-id string.
+- **Polymarket:** decimal token-id string. `client_oid` is **not** sent to the
+  CLOB (no salt derivation); it exists only in the executor's registry/audit.
+
+## Time-in-force mapping
+
+| `tif` | Polymarket limit | Polymarket market | Kalshi limit | Kalshi market |
+|---|---|---|---|---|
+| `GTC` | `GTC` | rejected | `good_till_canceled` | `immediate_or_cancel` |
+| `GTD` | `GTD` | rejected | rejected | `immediate_or_cancel` |
+| `IOC` | `FAK` (fill what crosses, cancel rest) | `FAK` | `immediate_or_cancel` | `immediate_or_cancel` |
+| `FOK` | `FOK` | `FOK` | `fill_or_kill` | `fill_or_kill` |
+
+Polymarket CLOB v2 has no `IOC` token; `FAK` (Fill-And-Kill) is its IOC.
+Source: `to_sdk_order_type` / `to_sdk_market_order_type` in
+`executor/src/rest/polymarket.rs`, `tif_to_kalshi` / `market_tif_to_kalshi` in
+`executor/src/rest/kalshi.rs`.
 
 ## Redis control plane
 
 | Key | Purpose |
 |---|---|
-| `executor:kill_switch` | `"1"` blocks all non-cancel actions globally |
+| `executor:kill_switch` | `"1"` blocks all non-cancel actions globally. Block only — it does **not** cancel resting orders (use `cancel_all`). Inert while the bypass is in place |
 | `executor:kill_switch:{exchange}` | Per-exchange tier (e.g. `executor:kill_switch:kalshi`) |
-| `executor:cancel_all` | One-shot trigger — executor calls `cancel_all()` per client and `DEL`s the key |
-| `executor:backend_heartbeat` | Backend writes unix-secs every 5s; stale >30s engages dead-man |
+| `executor:cancel_all` | One-shot trigger — executor calls `cancel_all()` per client and `DEL`s the key. Works today (watcher path). Account-wide on the exchange, and consumed by whichever executor polls first if several share one Redis |
+| `executor:backend_heartbeat` | Unix secs; stale >30s sets `deadman_engaged` (block only, no cancel). **No writer exists** — the backend only reads it — so it never fires |
 | `executor:log` | Append-only audit stream (XADD, MAXLEN ~100k default) |
 
 Operator runbook:
 
 ```bash
-redis-cli SET executor:kill_switch 1     # halt all non-cancel orders
+redis-cli SET executor:kill_switch 1     # block new orders (inert under the bypass)
 redis-cli DEL executor:kill_switch       # resume
 redis-cli SET executor:cancel_all 1      # flush every open order; auto-DEL once consumed
 redis-cli XLEN executor:log
@@ -96,23 +122,32 @@ Each entry carries `seq` and `prev_hash` (BLAKE3 over the prior entry's encoded 
 
 ## Pre-flight risk gates
 
-Run in order, fail-fast, for every `Place` / batch leg:
+Configured in `configs/<env>/risk.yaml` (prod `enabled: true`, dev `false`;
+hot-reload with `SET executor:reload_config 1`). Rules in
+`executor/src/pretrade/rules.rs`, run in order, fail-fast, for every `Place` /
+batch leg:
 
-1. Notional cap per order
-2. Token-bucket rate limit per exchange
-3. Stale-quote guard (BBA age vs. `max_quote_age_secs`)
-4. Price-deviation guard (vs. BBA mid in bps)
-5. Open-order count cap per `(exchange, symbol)`
-6. Aggregate notional cap per exchange
+1. `qty_bounds` — `max_qty`
+2. `max_notional` — `px * qty`
+3. `price_sanity` — `price_ref_max_deviation_pct` vs. BBA mid
+4. `rate_limit` — `max_orders_per_min`, rolling 60s per `(exchange, symbol)`
+5. `max_open_orders` — best-effort concurrent cap
 
-Failures return `OrderError::RiskRejected { rule, detail }` — the engine sees the typed error directly. Counters are in-process and reconciled against `get_orders()` periodically.
+Failures return `OrderError::RiskRejected { rule, detail }`. Counters are
+in-process; the only exchange reconciliation is the boot-time
+`ops::reconcile::reconcile_one`, which logs mismatches and never cancels.
+**Not executed while the bypass is in place.**
 
 ## Dead-man-switch
 
-Above all risk checks. The engine sends `Heartbeat` at cadence shorter than `next_due_ms` (e.g. every 5s for a 15s window). If executor misses `2 × interval`:
+Not implemented as a client-heartbeat timer.
 
-1. Calls `cancel_all` on every configured exchange.
-2. Flips `risk:kill_switch="true"` in Redis.
+- **ZMQ `heartbeat` action** — both REST clients return a static
+  `HeartbeatAck { next_due_ms: u64::MAX }`. Nothing tracks missed heartbeats;
+  there is no automatic `cancel_all` and no `risk:kill_switch` write.
+- **Redis `executor:backend_heartbeat`** — the only dead-man path. Stale >30s
+  sets `deadman_engaged`, which blocks new orders through `is_blocked()` and
+  cancels nothing. No process writes the key, and the gate is bypassed.
 
 ## Tests
 

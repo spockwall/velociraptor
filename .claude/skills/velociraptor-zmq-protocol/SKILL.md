@@ -156,9 +156,14 @@ action   : OrderAction   # tagged by "action" field
 | `cancel` | `exchange_oid` |
 | `cancel_all` | — |
 | `cancel_market` | `symbol` |
-| `heartbeat` | — (dead-man-switch ping) |
+| `heartbeat` | — (returns a static `heartbeat_ok`; no dead-man timer behind it) |
 
 `PlaceOne = { client_oid, symbol, side, kind, px, qty, tif }`
+
+`tif` semantics per venue: `IOC` → Polymarket `FAK` (partial fill, rest
+cancelled) / Kalshi `immediate_or_cancel`; `FOK` is all-or-nothing on both.
+Polymarket market orders accept only `IOC`/`FOK`. Full table in
+`velociraptor-executor`.
 
 **`OrderResponse`:**
 ```
@@ -170,7 +175,9 @@ result : Ok(OrderResult) | Err(OrderError)
 
 `OrderError` (tagged by `"kind"`): `risk_rejected` · `kill_switch` · `duplicate_client_oid` · `exchange_rejected` · `network` · `timeout` · `not_found` · `internal`.
 
-**Heartbeat / dead-man:** engine sends `heartbeat` at cadence shorter than `next_due_ms` (e.g. every 5s for a 15s window). If executor misses `2 × interval` → calls `cancel_all` on every exchange + flips `risk:kill_switch="true"` in Redis. Top-level safety rail above all risk checks.
+**Heartbeat / dead-man:** `heartbeat` returns `heartbeat_ok { next_due_ms: u64::MAX }` from a static ack on every exchange. Missed heartbeats trigger nothing — no auto `cancel_all`, no kill switch. The executor's only dead-man input is the Redis key `executor:backend_heartbeat`, which has no writer. To flush orders, `SET executor:cancel_all 1`.
+
+**Gating status:** `kill_switch`, `risk_rejected` and `duplicate_client_oid` are currently never returned — `handle_request` bypasses audit, idempotency, gate and risk (see `velociraptor-executor`).
 
 Symbol conventions per exchange:
 - **Kalshi:** `"{ticker}.YES"` or `"{ticker}.NO"` — suffix selects yes/no.
