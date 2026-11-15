@@ -226,10 +226,9 @@ fn to_sdk_order_type(t: Tif) -> OrderType {
     match t {
         Tif::Gtc => OrderType::GTC,
         Tif::Gtd => OrderType::GTD,
-        // CLOB v2 has FAK as well — keep IOC mapped to FOK for now (the
-        // existing semantic in our previous impl); revisit if FAK is the
-        // closer match for callers' intent.
-        Tif::Ioc => OrderType::FOK,
+        // FAK (Fill-And-Kill) is CLOB v2's IOC: fill what crosses now at
+        // `px` or better, cancel the remainder. FOK would be all-or-nothing.
+        Tif::Ioc => OrderType::FAK,
         Tif::Fok => OrderType::FOK,
     }
 }
@@ -463,5 +462,25 @@ impl RestOrderClient for PolymarketRestClient {
         Ok(HeartbeatAck {
             next_due_ms: u64::MAX,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limit_tif_mapping() {
+        assert_eq!(to_sdk_order_type(Tif::Gtc), OrderType::GTC);
+        assert_eq!(to_sdk_order_type(Tif::Gtd), OrderType::GTD);
+        assert_eq!(to_sdk_order_type(Tif::Ioc), OrderType::FAK);
+        assert_eq!(to_sdk_order_type(Tif::Fok), OrderType::FOK);
+    }
+
+    #[test]
+    fn market_tif_mapping() {
+        assert_eq!(to_sdk_market_order_type(Tif::Ioc).unwrap(), OrderType::FAK);
+        assert_eq!(to_sdk_market_order_type(Tif::Fok).unwrap(), OrderType::FOK);
+        assert!(to_sdk_market_order_type(Tif::Gtc).is_err());
     }
 }
