@@ -51,8 +51,11 @@ Written by `zmq_server::setup::attach_redis` hooks; see [`zmq_server/src/setup.r
 | `bba:{exchange}:{symbol}` | string | msgpack `BbaPayload` (best bid/ask + spread) | engine hook on every snapshot | `backend GET /api/bba/{ex}/{sym}` | none |
 | `snapshots:{exchange}:{symbol}` | list (LPUSH newest-first) | msgpack `OrderbookSnapshot` per entry, capped at `redis.snapshot_cap` (default 100) | `lpush_capped` on every snapshot | `backend GET /api/snapshots/{ex}/{sym}?limit=N` | none |
 | `trades:{exchange}:{symbol}` | list (LPUSH newest-first) | msgpack `LastTradePrice` per entry, capped at `redis.trade_cap` (default 1000) | `lpush_capped` on every `StreamEvent::LastTradePrice` | `backend GET /api/trades/{ex}/{sym}?limit=N` | none |
+| `bbo:{exchange}:{symbol}` | string | msgpack `BookTickerLatest` (`ticker` = latest `BookTicker`, `msg_count` = messages seen since server start) | latest value per symbol, flushed every 100 ms by one task fed from the `BookTicker` hook | `backend GET /api/bbo/{ex}/{sym}` | 120 s |
 
 `{exchange}` is the lowercase `ExchangeName::to_str()` (`binance`, `binance_spot`, `coinbase`, `okx`, `polymarket`, `hyperliquid`, `kalshi`). `{symbol}` is exchange-native (e.g. Coinbase `BTC-USD`, Binance `BTCUSDT`, or a Polymarket token id).
+
+`bbo:*` is a sampled view of the Binance Spot `@bookTicker` stream (present only when `binance_spot.book_ticker: true`). The stream itself arrives at tens to hundreds of messages per second, so Redis receives one overwrite per symbol per 100 ms rather than one write per message. Consumers that need every update subscribe to the ZMQ topic `binance_spot_bbo:{symbol}` or read the recorder's `*-bbo.mpack` files. `bba:*` is unrelated: it is derived from the 100 ms depth snapshot.
 
 **Read example:**
 
@@ -207,7 +210,7 @@ Listed for completeness; no code reads or writes these today. Don't rely on them
 
 - **Persistence.** Disabled by design. Docker compose runs Redis with `--save "" --appendonly no`. Losing Redis loses everything in §1–4. The audit log file on disk (`./data/executor/{date}.mpack`) is the durable copy of executor activity.
 - **Eviction policy.** `--maxmemory 512mb --maxmemory-policy noeviction`. Hitting the cap will start failing writes rather than dropping keys; caps on lists (`snapshot_cap`, `trade_cap`, `event_list_cap`) keep total usage bounded.
-- **No TTLs.** Every key lives until something explicitly deletes it. Stale Polymarket / Kalshi labels are GC'd by `expire_label` inside the backend's market routes on every call. Static `ob:*` / `bba:*` keys are deleted only when their label gets expired or by manual cleanup.
+- **No TTLs, with one exception.** `bbo:*` expires after 120 s, so a dead `@bookTicker` feed turns into a 404 instead of a stale price. Every other key lives until something explicitly deletes it. Stale Polymarket / Kalshi labels are GC'd by `expire_label` inside the backend's market routes on every call. Static `ob:*` / `bba:*` keys are deleted only when their label gets expired or by manual cleanup.
 - **Multiple writers per key are intentional and safe** — only one process writes each key (`orderbook_server` for market/user data; `executor` for control/audit; backend for heartbeat). No CAS or locking is used because the access pattern is single-writer per key.
 
 ## Cheat-sheet

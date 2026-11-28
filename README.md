@@ -5,7 +5,7 @@ A high-performance Rust workspace for real-time market data streaming and order 
 | Exchange | Status | Stream type |
 |---|---|---|
 | Binance USDT-M futures | Live | Partial Book Depth 20 @ 100ms |
-| Binance Spot | Live | Partial Book Depth 20 @ 100ms + raw `@trade` |
+| Binance Spot | Live | Partial Book Depth 20 @ 100ms + raw `@trade` + optional real-time `@bookTicker` (`binance_spot.book_ticker`) |
 | Coinbase Exchange | Live | Public `level2_batch` @ 50ms + `matches` |
 | OKX | Live | `books` snapshot + incremental |
 | Polymarket | Live | `book` snapshot + `price_change` diffs |

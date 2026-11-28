@@ -165,6 +165,42 @@ impl From<&OrderbookSnapshot> for Bba {
     }
 }
 
+/// One best-bid/best-ask update from a venue's real-time top-of-book stream
+/// (Binance `<symbol>@bookTicker`).
+///
+/// Distinct from [`OrderbookSnapshot`]: it is not derived from the local
+/// book, so it never touches the depth book kept for the same symbol.
+/// Published on `MARKET_DATA_SOCKET` with topic `"{exchange}_bbo:{symbol}"`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BookTicker {
+    pub exchange: ExchangeName,
+    pub symbol: String,
+    /// Venue update id (Binance `u`). Strictly increasing per symbol — the
+    /// engine drops repeated or older ids — and shared with the depth
+    /// streams, so the two can be aligned by id.
+    pub sequence: u64,
+    /// Exchange-stamped time in Unix nanoseconds. `0` on Binance spot, whose
+    /// `@bookTicker` carries no time.
+    pub ex_timestamp: i64,
+    /// Local receive time in Unix nanoseconds.
+    pub recv_timestamp: i64,
+    /// Best bid `(price, qty)`.
+    pub best_bid: PriceLevelTuple,
+    /// Best ask `(price, qty)`.
+    pub best_ask: PriceLevelTuple,
+}
+
+/// Latest [`BookTicker`] per symbol as stored in Redis (`bbo:{exchange}:{symbol}`)
+/// and served by the backend for display. Redis holds a conflated view — the
+/// full stream goes to ZMQ and the recorder — so `msg_count` lets a reader
+/// derive the true message rate between two polls.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BookTickerLatest {
+    pub ticker: BookTicker,
+    /// Messages published for this symbol since the server started.
+    pub msg_count: u64,
+}
+
 /// A single matched trade on the public market channel.
 ///
 /// Distinct from `UserEvent::Fill` (which is a private account fill with

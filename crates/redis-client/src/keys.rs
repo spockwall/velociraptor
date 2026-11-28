@@ -9,6 +9,11 @@ impl RedisKey {
     pub fn bba(exchange: &str, symbol: &str) -> String {
         format!("bba:{exchange}:{symbol}")
     }
+    /// Latest real-time best bid/ask (`BookTickerLatest`): `bbo:{exchange}:{symbol}`.
+    /// Written with a TTL, so it disappears when the feed stops.
+    pub fn bbo(exchange: &str, symbol: &str) -> String {
+        format!("bbo:{exchange}:{symbol}")
+    }
     /// Capped list of recent orderbook snapshots: `snapshots:{exchange}:{symbol}`
     pub fn snapshots(exchange: &str, symbol: &str) -> String {
         format!("snapshots:{exchange}:{symbol}")

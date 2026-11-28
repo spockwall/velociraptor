@@ -167,6 +167,9 @@ fn print_msg(base: &str, full: &str, msg: &StreamMessage) {
                 t.symbol, t.side, t.price, t.size
             );
         }
+        StreamMessage::BookTicker(t) => {
+            eprintln!("[{tag}] BBO {} {:?} / {:?}", t.symbol, t.best_bid, t.best_ask);
+        }
         StreamMessage::Base(b) => {
             eprintln!("[{tag}] base {b:?}");
         }

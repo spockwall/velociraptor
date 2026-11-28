@@ -131,14 +131,17 @@ BinanceSubMsgBuilder::new()
     .build()   // -> String
 ```
 
-### Binance Spot (depth + trades)
+### Binance Spot (depth + trades + bookTicker)
 
 ```rust
 BinanceSubMsgBuilder::new()
     .with_orderbook_channel(&["btcusdt", "ethusdt"])
     .with_trade_channel(&["btcusdt", "ethusdt"])
+    .with_book_ticker_channel(&["btcusdt", "ethusdt"])   // optional: real-time best bid/ask
     .build()   // pair with ExchangeName::BinanceSpot
 ```
+
+`@bookTicker` messages arrive as `protocol::BookTicker`, not as orderbook snapshots: register `engine.hooks_mut().on::<BookTicker, _>(...)` or match `StreamEvent::BookTicker` on the broadcast bus. The engine has already removed repeated and older update ids per symbol.
 
 ### OKX
 

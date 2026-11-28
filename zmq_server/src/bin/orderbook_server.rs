@@ -83,7 +83,12 @@ async fn run(cfg: Config, args: &Args) -> Result<()> {
 
     let has_static = [
         cfg.binance.enabled && add_binance(&mut system_cfg, &cfg.binance.symbols),
-        cfg.binance_spot.enabled && add_binance_spot(&mut system_cfg, &cfg.binance_spot.symbols),
+        cfg.binance_spot.enabled
+            && add_binance_spot(
+                &mut system_cfg,
+                &cfg.binance_spot.symbols,
+                cfg.binance_spot.book_ticker,
+            ),
         cfg.coinbase.enabled && add_coinbase(&mut system_cfg, &cfg.coinbase.symbols),
         cfg.okx.enabled && add_okx(&mut system_cfg, &cfg.okx.symbols),
         cfg.hyperliquid.enabled && add_hyperliquid(&mut system_cfg, &cfg.hyperliquid.coins),

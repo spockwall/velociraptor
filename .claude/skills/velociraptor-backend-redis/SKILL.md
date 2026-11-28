@@ -15,6 +15,7 @@ When `redis.enabled: true`, `orderbook_server` writes on every engine tick:
 | `bba:{exchange}:{slug}` | string | Latest best-bid-ask (msgpack) |
 | `snapshots:{exchange}:{slug}` | list | Recent snapshots, capped at `snapshot_cap` |
 | `trades:{exchange}:{slug}` | list | Recent last-trade events, capped at `trade_cap` |
+| `bbo:{exchange}:{symbol}` | string | Latest Binance Spot `@bookTicker` value + `msg_count` (msgpack `BookTickerLatest`). Sampled: overwritten every 100 ms, expires after 120 s. Only when `binance_spot.book_ticker: true` |
 | `position:{exchange}:{symbol}` | string | Latest position (msgpack, from user channel) |
 | `balance:{exchange}:{asset}` | string | Latest balance (msgpack, from user channel) |
 | `events:fills` | list | Recent fill events, capped at `event_list_cap` |
@@ -68,6 +69,7 @@ cargo run --bin backend --release -- --config configs/dev/config.yaml
 | `GET` | `/health` | `{"ok": true}` |
 | `GET` | `/api/orderbook/:exchange/:symbol` | Latest full snapshot |
 | `GET` | `/api/bba/:exchange/:symbol` | Latest BBA |
+| `GET` | `/api/bbo/:exchange/:symbol` | Latest real-time best bid/ask from `@bookTicker` (`{ticker, msg_count}`); `binance_spot` only |
 | `GET` | `/api/snapshots/:exchange/:symbol?limit=N` | Recent N snapshots (default 20) |
 | `GET` | `/api/trades/:exchange/:symbol?limit=N` | Recent N trades (default 20) |
 | `GET` | `/api/polymarket/markets` | Live Polymarket windows — see `velociraptor-polymarket` |
@@ -86,6 +88,7 @@ Examples:
 ```bash
 curl http://localhost:3000/health
 curl http://localhost:3000/api/bba/binance/btcusdt
+curl http://localhost:3000/api/bbo/binance_spot/btcusdt
 curl http://localhost:3000/api/orderbook/binance/btcusdt
 curl "http://localhost:3000/api/snapshots/binance/btcusdt?limit=10"
 curl "http://localhost:3000/api/trades/binance_spot/btcusdt?limit=5"

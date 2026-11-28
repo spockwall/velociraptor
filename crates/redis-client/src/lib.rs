@@ -142,6 +142,20 @@ impl RedisHandle {
         }
     }
 
+    /// Overwrite the latest real-time best bid/ask for `(exchange, symbol)`
+    /// with a TTL, so a dead feed leaves no stale value behind.
+    pub async fn set_bbo(&self, exchange: &str, symbol: &str, payload: &[u8], ttl_secs: u64) {
+        let key = keys::RedisKey::bbo(exchange, symbol);
+        if let Err(e) = self
+            .conn
+            .clone()
+            .set_ex::<_, _, ()>(&key, payload, ttl_secs)
+            .await
+        {
+            error!("Redis SETEX {key} failed: {e}");
+        }
+    }
+
     // ── Read helpers ──────────────────────────────────────────────────────────
 
     /// GET a raw msgpack blob from `key`. Returns `None` if the key is absent.

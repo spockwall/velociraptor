@@ -30,6 +30,29 @@ pub struct BinanceSubscribeResponse {
     pub id: Option<u64>,
 }
 
+/// Best bid/ask update from the `<symbol>@bookTicker` stream.
+///
+/// Spot: `{"u":400900217,"s":"BNBUSDT","b":"25.35","B":"31.21","a":"25.36","A":"40.66"}`
+/// — no event type and no time. Futures adds `"e":"bookTicker"` and a
+/// transaction time `T` (ms).
+#[derive(Clone, Debug, Deserialize)]
+pub struct BinanceBookTicker {
+    #[serde(rename = "u")]
+    pub update_id: u64,
+    #[serde(rename = "s")]
+    pub symbol: String,
+    #[serde(rename = "b")]
+    pub bid_price: String,
+    #[serde(rename = "B")]
+    pub bid_qty: String,
+    #[serde(rename = "a")]
+    pub ask_price: String,
+    #[serde(rename = "A")]
+    pub ask_qty: String,
+    #[serde(rename = "T", default)]
+    pub transaction_time: i64,
+}
+
 /// Raw trade event from spot `<symbol>@trade` stream.
 /// Reference: https://developers.binance.com/docs/binance-spot-api-docs/web-socket-streams#trade-streams
 #[derive(Clone, Debug, Deserialize)]

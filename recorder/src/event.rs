@@ -1,3 +1,4 @@
+pub use protocol::BookTicker;
 pub use protocol::LastTradePrice;
 pub use protocol::OrderbookSnapshot;
 pub use protocol::UserEvent;
@@ -11,6 +12,8 @@ pub use protocol::UserEvent;
 pub enum RecorderEvent {
     Snapshot(OrderbookSnapshot),
     Trade(LastTradePrice),
+    /// Real-time best bid/ask update → `{date}-bbo.mpack` per (exchange, symbol).
+    BookTicker(BookTicker),
     UserEvent(UserEvent),
     //RawUpdate, // Non-snapshot events are carried as a unit — writer ignores them.
 }

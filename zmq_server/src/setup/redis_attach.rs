@@ -9,12 +9,21 @@
 //! from their own per-window forward hooks (see [`super::rolling`]) keyed by
 //! the stable `base_slug` / `series` instead.
 use orderbook::StreamEngine;
-use protocol::{Bba, LastTradePrice, OrderbookSnapshot, UserEvent};
+use protocol::{Bba, BookTicker, BookTickerLatest, LastTradePrice, OrderbookSnapshot, UserEvent};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use redis_client::{
     keys::{Events, RedisKey},
     RedisHandle,
 };
 use tracing::info;
+
+/// How often the latest best bid/ask per symbol is written to Redis.
+const BBO_FLUSH_INTERVAL: Duration = Duration::from_millis(100);
+/// TTL on `bbo:` keys. Binance sends nothing while the top of book is
+/// unchanged (observed up to tens of seconds), so this is well above that.
+const BBO_TTL_SECS: u64 = 120;
 
 /// Register engine hooks that write market and account state to Redis.
 ///
@@ -24,7 +33,14 @@ use tracing::info;
 /// - Recent trades:    `LPUSH trades:{exchange}:{symbol}`, capped at `trade_cap`
 /// - Event lists:      `LPUSH events:fills`, `LPUSH events:orders`, capped at `event_list_cap`
 ///
+/// - Latest best bid/ask: `SETEX bbo:{exchange}:{symbol}` — conflated; see below
+///
 /// Hooks fire synchronously — all Redis I/O is dispatched via `tokio::spawn`.
+///
+/// The book-ticker stream runs at hundreds of messages per second, so its hook
+/// only overwrites an in-memory latest value; one task flushes changed symbols
+/// to Redis every [`BBO_FLUSH_INTERVAL`]. Redis is a display surface here — the
+/// complete stream is on ZMQ and in the recorder files.
 pub fn attach_redis(
     engine: &mut StreamEngine,
     handle: RedisHandle,
@@ -62,6 +78,56 @@ pub fn attach_redis(
                 let ex2 = exchange.clone();
                 let sym2 = symbol.clone();
                 tokio::spawn(async move { h2.set_bba(&ex2, &sym2, &bba_bytes).await });
+            }
+        });
+    }
+
+    // Book-ticker hook: latest-wins in memory, flushed by one task.
+    {
+        // (exchange, symbol) → (latest, dirty)
+        type Latest = HashMap<(String, String), (BookTickerLatest, bool)>;
+        let latest: Arc<Mutex<Latest>> = Arc::new(Mutex::new(HashMap::new()));
+
+        let hook_latest = latest.clone();
+        engine.hooks_mut().on::<BookTicker, _>(move |ticker| {
+            let mut map = hook_latest.lock().unwrap();
+            let key = (ticker.exchange.to_str().to_owned(), ticker.symbol.clone());
+            match map.get_mut(&key) {
+                Some((entry, dirty)) => {
+                    entry.ticker = ticker.clone();
+                    entry.msg_count += 1;
+                    *dirty = true;
+                }
+                None => {
+                    let entry = BookTickerLatest {
+                        ticker: ticker.clone(),
+                        msg_count: 1,
+                    };
+                    map.insert(key, (entry, true));
+                }
+            }
+        });
+
+        let h = handle.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(BBO_FLUSH_INTERVAL);
+            loop {
+                tick.tick().await;
+                // Encode under the lock, write after releasing it.
+                let pending: Vec<(String, String, Vec<u8>)> = {
+                    let mut map = latest.lock().unwrap();
+                    map.iter_mut()
+                        .filter(|(_, (_, dirty))| *dirty)
+                        .filter_map(|((ex, sym), (entry, dirty))| {
+                            *dirty = false;
+                            let bytes = rmp_serde::to_vec_named(entry).ok()?;
+                            Some((ex.clone(), sym.clone(), bytes))
+                        })
+                        .collect()
+                };
+                for (ex, sym, bytes) in pending {
+                    h.set_bbo(&ex, &sym, &bytes, BBO_TTL_SECS).await;
+                }
             }
         });
     }

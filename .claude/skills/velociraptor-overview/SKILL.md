@@ -12,7 +12,7 @@ High-performance Rust workspace for real-time market data streaming and order ex
 | Exchange | Stream type |
 |---|---|
 | Binance USDT-M futures | Partial Book Depth 20 @ 100ms |
-| Binance Spot | Partial Book Depth 20 @ 100ms + raw `@trade` |
+| Binance Spot | Partial Book Depth 20 @ 100ms + raw `@trade` + optional real-time `@bookTicker` (`binance_spot.book_ticker`) |
 | OKX | `books` channel — snapshot + incremental |
 | Polymarket | `book` snapshot + `price_change` diffs |
 | Hyperliquid | `l2Book` full snapshot every update |

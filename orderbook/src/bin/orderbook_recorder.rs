@@ -22,7 +22,7 @@ use orderbook::exchanges::coinbase::CoinbaseSubMsgBuilder;
 use orderbook::exchanges::hyperliquid::HyperliquidSubMsgBuilder;
 use orderbook::exchanges::okx::OkxSubMsgBuilder;
 use orderbook::{StreamEngine, StreamSystem, StreamSystemConfig};
-use protocol::{ExchangeName, LastTradePrice, OrderbookSnapshot};
+use protocol::{BookTicker, ExchangeName, LastTradePrice, OrderbookSnapshot};
 use recorder::{RecorderEvent, RotationPolicy, StorageConfig, StorageWriter};
 use tokio::sync::mpsc;
 use tracing::{error, info};
@@ -69,7 +69,12 @@ async fn run(config_path: &str, cfg: Config) -> Result<()> {
 
     let has_static = [
         cfg.binance.enabled && add_binance(&mut system_cfg, &cfg.binance.symbols),
-        cfg.binance_spot.enabled && add_binance_spot(&mut system_cfg, &cfg.binance_spot.symbols),
+        cfg.binance_spot.enabled
+            && add_binance_spot(
+                &mut system_cfg,
+                &cfg.binance_spot.symbols,
+                cfg.binance_spot.book_ticker,
+            ),
         cfg.coinbase.enabled && add_coinbase(&mut system_cfg, &cfg.coinbase.symbols),
         cfg.okx.enabled && add_okx(&mut system_cfg, &cfg.okx.symbols),
         cfg.hyperliquid.enabled && add_hyperliquid(&mut system_cfg, &cfg.hyperliquid.coins),
@@ -155,6 +160,14 @@ fn attach_storage_hooks(
                 let _ = tx.send(RecorderEvent::Trade(trade.clone()));
             });
     }
+    {
+        let tx = rec_tx.clone();
+        engine
+            .hooks_mut()
+            .on::<BookTicker, _>(move |ticker: &BookTicker| {
+                let _ = tx.send(RecorderEvent::BookTicker(ticker.clone()));
+            });
+    }
     drop(rec_tx);
 
     info!(
@@ -183,20 +196,21 @@ fn add_binance(cfg: &mut StreamSystemConfig, symbols: &[String]) -> bool {
     true
 }
 
-fn add_binance_spot(cfg: &mut StreamSystemConfig, symbols: &[String]) -> bool {
+fn add_binance_spot(cfg: &mut StreamSystemConfig, symbols: &[String], book_ticker: bool) -> bool {
     if symbols.is_empty() {
         return false;
     }
     let refs: Vec<&str> = symbols.iter().map(String::as_str).collect();
+    let mut sub = BinanceSubMsgBuilder::new()
+        .with_orderbook_channel(&refs)
+        .with_trade_channel(&refs);
+    if book_ticker {
+        sub = sub.with_book_ticker_channel(&refs);
+    }
     cfg.with_exchange(
-        ClientConfig::new(ExchangeName::BinanceSpot).set_subscription_message(
-            BinanceSubMsgBuilder::new()
-                .with_orderbook_channel(&refs)
-                .with_trade_channel(&refs)
-                .build(),
-        ),
+        ClientConfig::new(ExchangeName::BinanceSpot).set_subscription_message(sub.build()),
     );
-    info!(symbols = ?symbols, "Binance Spot enabled");
+    info!(symbols = ?symbols, book_ticker, "Binance Spot enabled");
     true
 }
 

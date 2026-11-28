@@ -9,7 +9,7 @@
 //!   a fill, `filled`/`status` on an order_update) are `Option<...>` so they
 //!   serialize as empty cells where they don't apply.
 
-use crate::event::{LastTradePrice, OrderbookSnapshot, UserEvent};
+use crate::event::{BookTicker, LastTradePrice, OrderbookSnapshot, UserEvent};
 use protocol::TradeId;
 use serde::Serialize;
 
@@ -42,6 +42,21 @@ impl SnapshotRecord {
             recv_timestamp: snap.recv_timestamp,
             bids: snap.bids[..snap.bids.len().min(depth)].to_vec(),
             asks: snap.asks[..snap.asks.len().min(depth)].to_vec(),
+        }
+    }
+}
+
+impl SnapshotRecord {
+    /// A book-ticker update is stored as a one-level snapshot, so `*-bbo.mpack`
+    /// files share the snapshot schema and readers. `sequence` is the venue
+    /// update id.
+    pub fn from_book_ticker(t: &BookTicker) -> Self {
+        Self {
+            sequence: t.sequence,
+            ex_timestamp: t.ex_timestamp,
+            recv_timestamp: t.recv_timestamp,
+            bids: vec![t.best_bid],
+            asks: vec![t.best_ask],
         }
     }
 }

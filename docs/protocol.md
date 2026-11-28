@@ -77,6 +77,7 @@ while True:
 ### Used by
 
 - **`MARKET_DATA_SOCKET`** — `orderbook_server` publishes every `OrderbookSnapshot` or `BbaPayload`. Topic: `"{exchange}:{symbol}"` (e.g. `binance:btcusdt`, `polymarket:<token_id>`). Subscribers also send a JSON handshake on the ROUTER (see Pattern 2) so the server knows which payload type (`snapshot` vs `bba`) to publish to that client — the PUB itself has no knowledge of clients.
+  The same socket also carries `BookTicker` frames on topic `"{exchange}_bbo:{symbol}"` (e.g. `binance_spot_bbo:btcusdt`), one per Binance Spot `@bookTicker` message. No handshake — just set the SUB filter.
 - **`WS_STATUS_SOCKET`** — user-channel events (`UserEvent`). Topic: `"user.{exchange}.{kind}"` where `kind ∈ {fill, order_update, balance, position}`. No handshake — just set the SUB filter.
 - **`CONTROL_SOCKET`** — broadcasts `ControlMessage` (`shutdown`, `pause`, `resume`, `strategy_params`, `terminate_strategy`) to every service. Subscribers usually connect with no filter (`b""`) to receive all.
 - **`ENGINE_METRICS_SOCKET`** — internal metrics from the engine to the backend.
@@ -194,6 +195,7 @@ A SUB can subscribe to multiple prefixes by calling `setsockopt(zmq.SUBSCRIBE, .
 ## Sockets at a glance
 
 - **Market PUB** — topic `"{exchange}:{symbol}"`, payload `OrderbookSnapshot` (full book) or `BbaPayload` (best bid / ask only). Type is selected per-client via the ROUTER handshake.
+- **Market PUB, best bid/ask** — topic `"{exchange}_bbo:{symbol}"`, payload `BookTicker` (`sequence` = Binance update id, one level per side). Published for every `@bookTicker` message without a handshake. The topic does not start with `"{exchange}:{symbol}"`, so the prefix-match rule keeps it away from depth subscribers.
 - **ROUTER (subs)** — JSON `{action, exchange, symbol, type}` → JSON `{status: "ok"|"error", ...}`. Control plane only.
 - **User PUB** — topic `"user.{exchange}.{kind}"`, payload `UserEvent` tagged by `"type"` field (`fill` / `order_update` / `balance` / `position`).
 - **Executor ROUTER** — msgpack `OrderRequest{req_id, exchange, action}` → `OrderResponse{req_id, result}`. Result is `Ok(OrderResult)` (`ack` / `batch_ack` / `cancel_count` / `heartbeat_ok`) or `Err(OrderError)` (`risk_rejected` / `kill_switch` / `duplicate_client_oid` / `exchange_rejected` / `network` / `timeout` / `not_found` / `internal`).

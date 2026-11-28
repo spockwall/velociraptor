@@ -1,5 +1,5 @@
 //! Handlers that read raw msgpack values out of Redis and return JSON:
-//! `/health`, `/api/orderbook`, `/api/bba`, `/api/snapshots`, `/api/trades`.
+//! `/health`, `/api/orderbook`, `/api/bba`, `/api/bbo`, `/api/snapshots`, `/api/trades`.
 
 use std::sync::Arc;
 
@@ -7,7 +7,7 @@ use axum::{
     extract::{Path, Query, State},
     response::Json,
 };
-use protocol::{Bba, LastTradePrice, OrderbookSnapshot};
+use protocol::{Bba, BookTickerLatest, LastTradePrice, OrderbookSnapshot};
 use redis_client::keys::RedisKey;
 use serde::Deserialize;
 
@@ -56,6 +56,21 @@ pub(crate) async fn get_bba(
     let bba: Bba = rmp_serde::from_slice(&bytes)
         .map_err(|e| ApiError::Decode(format!("decode error: {e}")))?;
     Ok(Json(bba))
+}
+
+pub(crate) async fn get_bbo(
+    State(s): State<Arc<AppState>>,
+    Path((exchange, symbol)): Path<(String, String)>,
+) -> Result<Json<BookTickerLatest>, ApiError> {
+    let key = RedisKey::bbo(&exchange, &symbol);
+    let bytes = s
+        .redis
+        .get_raw(&key)
+        .await
+        .ok_or_else(|| ApiError::NotFound(format!("no book ticker for {exchange}:{symbol}")))?;
+    let bbo: BookTickerLatest = rmp_serde::from_slice(&bytes)
+        .map_err(|e| ApiError::Decode(format!("decode error: {e}")))?;
+    Ok(Json(bbo))
 }
 
 pub(crate) async fn get_snapshots(

@@ -1,6 +1,6 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { RefreshCw, AlertCircle } from "lucide-react";
-import { api, type OrderbookSnapshot, type BbaPayload } from "../lib/api";
+import { api, type OrderbookSnapshot, type BbaPayload, type BookTickerLatest } from "../lib/api";
 import { fmtPrice, fmtQty, fmtTs, fmtLatency } from "../lib/format";
 import { usePolling } from "../lib/usePolling";
 import { useLatency } from "../lib/useLatency";
@@ -117,6 +117,89 @@ function BbaPanel({ bba, snap }: { bba: BbaPayload | null; snap: OrderbookSnapsh
     );
 }
 
+// ── book-ticker strip ────────────────────────────────────────────────────────
+/** Exchanges whose `@bookTicker` stream the server can publish. */
+const BOOK_TICKER_EXCHANGES = new Set(["binance_spot"]);
+
+/**
+ * Real-time best bid/ask from `@bookTicker`, shown above the 100 ms depth
+ * book. Redis holds a conflated latest value, so the true stream rate is
+ * derived from `msg_count` between polls. `differs` flags the moments where
+ * the depth book's top is behind the ticker.
+ */
+interface BookTickerView {
+    latest: BookTickerLatest;
+    rate: number | null;
+    ageMs: number | null;
+}
+
+function BookTickerStrip({ exchange, symbol, snap }: { exchange: string; symbol: string; snap: OrderbookSnapshot | null }) {
+    // Rate and age are derived inside the fetch callback (an event, not
+    // render), from the running `msg_count` between two polls ≥ 1 s apart.
+    const prev = useRef<{ count: number; at: number; rate: number | null } | null>(null);
+    const fetcher = useCallback(async () => {
+        const latest = await api.bbo(exchange, symbol);
+        const now = Date.now();
+        const p = prev.current;
+        if (!p || latest.msg_count < p.count) {
+            // First sample, or the server restarted and the count reset.
+            prev.current = { count: latest.msg_count, at: now, rate: null };
+        } else if (now - p.at >= 1000) {
+            const rate = ((latest.msg_count - p.count) * 1000) / (now - p.at);
+            prev.current = { count: latest.msg_count, at: now, rate };
+        }
+        return { latest, rate: prev.current?.rate ?? null, ageMs: now - latest.ticker.recv_timestamp / 1e6 };
+    }, [exchange, symbol]);
+    const { data: polled, error } = usePolling<BookTickerView>(fetcher, 250);
+    const data = polled?.latest ?? null;
+    const rate = polled?.rate ?? null;
+    const ageMs = polled?.ageMs ?? null;
+
+    const label = "text-[10px] uppercase tracking-wider font-medium";
+    if (!data) {
+        return (
+            <div className={`px-4 py-2 border-b border-border-strong text-[11px] font-mono ${classMap.dim}`}>
+                <span className={label}>bookTicker</span>
+                <span className="ml-3">{error ? "no data (stream off or key expired)" : "loading…"}</span>
+            </div>
+        );
+    }
+
+    const [bidPx, bidQty] = data.ticker.best_bid;
+    const [askPx, askQty] = data.ticker.best_ask;
+    const depthBid = snap?.best_bid?.[0];
+    const depthAsk = snap?.best_ask?.[0];
+    const differs = depthBid != null && depthAsk != null && (depthBid !== bidPx || depthAsk !== askPx);
+
+    return (
+        <div className="px-4 py-2 border-b border-border-strong bg-bg-surface/50 font-mono text-[11px]">
+            <div className="flex items-center justify-between">
+                <span className={`${label} ${classMap.dim}`}>bookTicker · real-time</span>
+                <span className={classMap.dim}>
+                    u {data.ticker.sequence} · {rate != null ? `${rate.toFixed(0)} msg/s` : "— msg/s"} · age{" "}
+                    {fmtLatency(ageMs)}
+                </span>
+            </div>
+            <div className="flex items-center justify-between mt-1">
+                <span>
+                    <span className={`${classMap.bidText} font-semibold`}>{fmtPrice(bidPx)}</span>
+                    <span className={`${classMap.dim} ml-2`}>{fmtQty(bidQty)}</span>
+                </span>
+                <span
+                    className={differs ? "text-accent-red" : classMap.dim}
+                    title="Whether the 100 ms depth book's best prices currently equal the ticker's"
+                >
+                    {differs ? "depth book behind" : "matches depth"}
+                </span>
+                <span>
+                    <span className={`${classMap.dim} mr-2`}>{fmtQty(askQty)}</span>
+                    <span className={`${classMap.askText} font-semibold`}>{fmtPrice(askPx)}</span>
+                </span>
+            </div>
+        </div>
+    );
+}
+
 // ── panel ───────────────────────────────────────────────────────────────────
 function OrderbookPanel({ exchange, symbol }: { exchange: string; symbol: string }) {
     const snapFetcher = useCallback(() => api.orderbook(exchange, symbol), [exchange, symbol]);
@@ -159,6 +242,8 @@ function OrderbookPanel({ exchange, symbol }: { exchange: string; symbol: string
                     {error}
                 </div>
             )}
+
+            {BOOK_TICKER_EXCHANGES.has(exchange) && <BookTickerStrip exchange={exchange} symbol={symbol} snap={snap} />}
 
             <BbaPanel bba={bba} snap={snap} />
 

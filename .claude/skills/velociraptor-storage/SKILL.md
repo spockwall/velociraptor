@@ -36,6 +36,16 @@ Records are written sequentially, no padding, no index. Always read front-to-bac
 
 `N` is `storage.depth`. `exchange` / `symbol` / `spread` / `mid` / `wmid` are not stored — exchange/symbol are encoded in the path; derived metrics are computed at read time.
 
+## Best bid/ask record schema (`*-bbo.mpack`)
+
+Same fields as a snapshot record, with exactly one level in `bids` and one in `asks`. One record per Binance Spot `@bookTicker` message, with no throttling.
+
+- `sequence` is the Binance update id `u`, strictly increasing per symbol (repeated and older ids are dropped before writing).
+- `ex_timestamp` is always `0`, because the stream carries no exchange time.
+- The file is independent of `storage.depth` and of the depth file beside it; the two are joined on `recv_timestamp`.
+
+Check a file with `python scripts/check_bbo.py <path>-bbo.mpack`, which validates ordering and compares it with the depth file in the same directory.
+
 ## Trade record schema (`*-trades.mpack`)
 
 | Field | Type | Description |
@@ -63,11 +73,12 @@ Per-exchange notes:
                                  2026-04-02.mpack.zst   ← compressed after rotation
 ```
 
-### Binance Spot (snapshots + raw trades)
+### Binance Spot (snapshots + raw trades + best bid/ask)
 
 ```
 {base_path}/binance_spot/{symbol}/2026-04-25.mpack          ← orderbook
                                   2026-04-25-trades.mpack   ← trades
+                                  2026-04-25-bbo.mpack      ← @bookTicker (only if binance_spot.book_ticker)
                                   2026-04-25.mpack.zst
                                   2026-04-25-trades.mpack.zst
 ```

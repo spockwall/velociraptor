@@ -6,6 +6,6 @@ pub mod mpack_writer;
 
 pub use config::{RotationPolicy, StorageConfig};
 pub use csv::CsvArchive;
-pub use event::{LastTradePrice, OrderbookSnapshot, RecorderEvent, UserEvent};
+pub use event::{BookTicker, LastTradePrice, OrderbookSnapshot, RecorderEvent, UserEvent};
 pub use format::{SnapshotRecord, TradeRecord, UserEventRecord};
 pub use mpack_writer::StorageWriter;

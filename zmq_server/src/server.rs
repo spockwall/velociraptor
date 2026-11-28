@@ -14,6 +14,7 @@
 
 use crate::control::{dispatch, handle_control, Registry};
 use crate::socket::{parse_router_frames, PubSocket, RouterSocket};
+use crate::topics::bbo::BookTickerTopic;
 use crate::topics::snapshot::RollingSnapshotTopic;
 use crate::topics::trade::{LastTradeTopic, RollingLastTradeTopic};
 use crate::topics::user::UserEventTopic;
@@ -117,6 +118,13 @@ impl ZmqServer {
                             if let Some((topic, bytes)) = LastTradeTopic(&trade).frame() {
                                 if let Err(e) = market_pub.send(topic, bytes).await {
                                     error!("ZMQ trade PUB send error: {e}");
+                                }
+                            }
+                        }
+                        Ok(StreamEvent::BookTicker(ticker)) => {
+                            if let Some((topic, bytes)) = BookTickerTopic(&ticker).frame() {
+                                if let Err(e) = market_pub.send(topic, bytes).await {
+                                    error!("ZMQ book-ticker PUB send error: {e}");
                                 }
                             }
                         }

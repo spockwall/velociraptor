@@ -174,6 +174,15 @@ impl StorageWriter {
                                 }
                             }
                         }
+                        Some(RecorderEvent::BookTicker(ticker)) => {
+                            let record = SnapshotRecord::from_book_ticker(&ticker);
+                            let key = format!("{}:{}:bbo", ticker.exchange, ticker.symbol);
+                            if let Some(w) = open_mpack(&mut mpack, &key, &current_date(), &config) {
+                                if let Err(e) = w.write(&record) {
+                                    error!("StorageWriter: book-ticker write failed for {key}: {e}");
+                                }
+                            }
+                        }
                         Some(RecorderEvent::UserEvent(ev)) => {
                             let record = UserEventRecord::from_event(&ev);
                             // Daily file under {base}/events/{date}.csv. The
@@ -413,6 +422,49 @@ mod tests {
 
         let path = dir.join("binance").join("btcusdt").join("data.mpack");
         assert_eq!(decode_frames(&path).len(), RECORDS);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn book_ticker_goes_to_its_own_bbo_file_as_one_level_snapshots() {
+        let dir = std::env::temp_dir().join(format!("rec-bbo-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let config = StorageConfig {
+            base_path: dir.clone(),
+            depth: 2,
+            flush_interval_ms: 20,
+            rotation: RotationPolicy::None,
+            zstd_level: None,
+        };
+        let (tx, rx) = mpsc::unbounded_channel::<RecorderEvent>();
+        let handle = StorageWriter::new(config).start(rx);
+
+        for sequence in [100u64, 101] {
+            tx.send(RecorderEvent::BookTicker(crate::event::BookTicker {
+                exchange: ExchangeName::BinanceSpot,
+                symbol: "btcusdt".into(),
+                sequence,
+                ex_timestamp: 0,
+                recv_timestamp: clock::now_ns(),
+                best_bid: (97000.1, 1.5),
+                best_ask: (97000.2, 0.25),
+            }))
+            .unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        drop(tx);
+        let _ = handle.await;
+
+        let base = dir.join("binance_spot").join("btcusdt");
+        let frames = decode_frames(&base.join("bbo.mpack"));
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0].sequence, 100);
+        assert_eq!(frames[1].sequence, 101);
+        assert_eq!(frames[0].bids, vec![(97000.1, 1.5)]);
+        assert_eq!(frames[0].asks, vec![(97000.2, 0.25)]);
+        // The depth file is untouched.
+        assert!(!base.join("data.mpack").exists());
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

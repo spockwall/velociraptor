@@ -33,22 +33,23 @@ pub fn add_binance(cfg: &mut StreamSystemConfig, symbols: &[String]) -> bool {
     true
 }
 
-/// Register Binance Spot symbols into `cfg`, subscribing to both `@depth20@100ms`
-/// and `@trade` streams. Returns `true` if any were added.
-pub fn add_binance_spot(cfg: &mut StreamSystemConfig, symbols: &[String]) -> bool {
+/// Register Binance Spot symbols into `cfg`, subscribing to `@depth20@100ms`
+/// and `@trade`, plus `@bookTicker` when `book_ticker` is set. Returns `true` if any were added.
+pub fn add_binance_spot(cfg: &mut StreamSystemConfig, symbols: &[String], book_ticker: bool) -> bool {
     if symbols.is_empty() {
         return false;
     }
     let refs: Vec<&str> = symbols.iter().map(String::as_str).collect();
+    let mut sub = BinanceSubMsgBuilder::new()
+        .with_orderbook_channel(&refs)
+        .with_trade_channel(&refs);
+    if book_ticker {
+        sub = sub.with_book_ticker_channel(&refs);
+    }
     cfg.with_exchange(
-        ClientConfig::new(ExchangeName::BinanceSpot).set_subscription_message(
-            BinanceSubMsgBuilder::new()
-                .with_orderbook_channel(&refs)
-                .with_trade_channel(&refs)
-                .build(),
-        ),
+        ClientConfig::new(ExchangeName::BinanceSpot).set_subscription_message(sub.build()),
     );
-    info!(symbols = ?symbols, "Binance Spot enabled");
+    info!(symbols = ?symbols, book_ticker, "Binance Spot enabled");
     true
 }
 

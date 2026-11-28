@@ -36,6 +36,27 @@ export interface BbaPayload {
     spread: number | null;
 }
 
+/** Real-time best bid/ask from Binance `@bookTicker` (Rust `BookTicker`). */
+export interface BookTicker {
+    exchange: string;
+    symbol: string;
+    /** Binance update id `u`. */
+    sequence: number;
+    /** Always 0 on Binance spot — the stream carries no exchange time. */
+    ex_timestamp: number;
+    /** Local receive time in Unix nanoseconds. */
+    recv_timestamp: number;
+    best_bid: [number, number];
+    best_ask: [number, number];
+}
+
+/** Latest book ticker as stored in Redis, plus a running message count. */
+export interface BookTickerLatest {
+    ticker: BookTicker;
+    /** Messages published for this symbol since the server started. */
+    msg_count: number;
+}
+
 export interface LastTradePrice {
     exchange: Record<string, number> | string;
     symbol: string;
@@ -503,6 +524,7 @@ export const api = {
     orderbook: (exchange: string, symbol: string) => get<OrderbookSnapshot>(`${BASE}/orderbook/${exchange}/${symbol}`),
 
     bba: (exchange: string, symbol: string) => get<BbaPayload>(`${BASE}/bba/${exchange}/${symbol}`),
+    bbo: (exchange: string, symbol: string) => get<BookTickerLatest>(`${BASE}/bbo/${exchange}/${symbol}`),
 
     snapshots: (exchange: string, symbol: string, limit = 20) =>
         get<OrderbookSnapshot[]>(`${BASE}/snapshots/${exchange}/${symbol}?limit=${limit}`),

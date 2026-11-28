@@ -36,6 +36,16 @@ impl BinanceSubMsgBuilder {
         self
     }
 
+    /// Add real-time best bid/ask channels for the given symbols (lowercase).
+    /// Uses the `@bookTicker` stream (one event per top-of-book change).
+    pub fn with_book_ticker_channel(mut self, symbols: &[&str]) -> Self {
+        for sym in symbols {
+            self.params
+                .push(format!("{}@bookTicker", sym.to_lowercase()));
+        }
+        self
+    }
+
     pub fn build(self) -> String {
         serde_json::json!({
             "method": "SUBSCRIBE",

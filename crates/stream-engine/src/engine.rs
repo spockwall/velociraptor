@@ -3,7 +3,8 @@ use crate::utils::{log_orderbook_bba, snapshot_from};
 use crate::{StreamEvent, StreamEventSource, StreamMessage};
 use msg::SystemControl;
 use orderbook_core::Orderbook;
-use protocol::OrderbookSnapshot;
+use protocol::{ExchangeName, OrderbookSnapshot};
+use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{broadcast, mpsc};
 use tracing::{debug, info, warn};
@@ -110,6 +111,11 @@ impl StreamEngine {
         let handle = tokio::spawn(async move {
             info!("Stream engine started");
 
+            // Highest book-ticker update id seen per (exchange, symbol). Every
+            // connection feeds this one task, so with redundant connections
+            // the first copy of an id wins and later copies are dropped.
+            let mut last_ticker_id: HashMap<ExchangeName, HashMap<String, u64>> = HashMap::new();
+
             loop {
                 if system_control.is_shutdown() {
                     break;
@@ -150,6 +156,18 @@ impl StreamEngine {
                         hooks.fire(&trade);
                         let _ = event_broadcast_tx.send(StreamEvent::LastTradePrice(trade));
                     }
+                    Some(StreamMessage::BookTicker(ticker)) => {
+                        let per_symbol = last_ticker_id.entry(ticker.exchange).or_default();
+                        match per_symbol.get_mut(ticker.symbol.as_str()) {
+                            Some(last) if ticker.sequence <= *last => continue,
+                            Some(last) => *last = ticker.sequence,
+                            None => {
+                                per_symbol.insert(ticker.symbol.clone(), ticker.sequence);
+                            }
+                        }
+                        hooks.fire(&ticker);
+                        let _ = event_broadcast_tx.send(StreamEvent::BookTicker(ticker));
+                    }
                     Some(StreamMessage::Base(b)) => {
                         debug!(?b, "Base connection message");
                     }
@@ -164,5 +182,64 @@ impl StreamEngine {
         });
 
         StreamEngineHandle { handle }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protocol::BookTicker;
+
+    fn ticker(exchange: ExchangeName, symbol: &str, sequence: u64) -> StreamMessage {
+        StreamMessage::BookTicker(BookTicker {
+            exchange,
+            symbol: symbol.into(),
+            sequence,
+            ex_timestamp: 0,
+            recv_timestamp: 1,
+            best_bid: (100.0, 1.0),
+            best_ask: (100.1, 2.0),
+        })
+    }
+
+    /// Repeated and older update ids are dropped per (exchange, symbol); the
+    /// first copy of an id wins. Other symbols and exchanges are independent.
+    #[tokio::test]
+    async fn book_ticker_drops_repeated_and_older_update_ids() {
+        let engine = StreamEngine::new(64, 5);
+        let tx = engine.get_message_sender();
+        let mut rx = engine.subscribe_event();
+        let control = SystemControl::new();
+        let handle = engine.start(control.clone());
+
+        let spot = ExchangeName::BinanceSpot;
+        for msg in [
+            ticker(spot, "btcusdt", 10),
+            ticker(spot, "btcusdt", 10), // duplicate from a second connection
+            ticker(spot, "btcusdt", 9),  // older
+            ticker(spot, "ethusdt", 5),  // other symbol, lower id — kept
+            ticker(ExchangeName::Binance, "btcusdt", 3), // other exchange — kept
+            ticker(spot, "btcusdt", 11),
+        ] {
+            tx.send(msg).unwrap();
+        }
+        drop(tx);
+        let _ = handle.handle.await;
+
+        let mut seen = Vec::new();
+        while let Ok(ev) = rx.try_recv() {
+            if let StreamEvent::BookTicker(t) = ev {
+                seen.push((t.exchange, t.symbol, t.sequence));
+            }
+        }
+        assert_eq!(
+            seen,
+            vec![
+                (spot, "btcusdt".to_string(), 10),
+                (spot, "ethusdt".to_string(), 5),
+                (ExchangeName::Binance, "btcusdt".to_string(), 3),
+                (spot, "btcusdt".to_string(), 11),
+            ]
+        );
     }
 }

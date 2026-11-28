@@ -1,5 +1,5 @@
 use crate::exchanges::binance::types::{
-    BinanceDepthData, BinanceSubscribeResponse, BinanceTradeEvent,
+    BinanceBookTicker, BinanceDepthData, BinanceSubscribeResponse, BinanceTradeEvent,
 };
 use crate::types::stream::StreamMessage;
 use anyhow::Result;
@@ -7,7 +7,7 @@ use clock::now_ns;
 use heartbeat::Beating;
 use msg::MsgParserTrait;
 use orderbook_core::{GenericOrder, OrderbookAction, OrderbookUpdate};
-use protocol::{ExchangeName, LastTradePrice};
+use protocol::{BookTicker, ExchangeName, LastTradePrice};
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{error, info};
 
@@ -50,11 +50,50 @@ impl BinanceMessageParser {
         }))
     }
 
+    /// A message with an unparseable price or quantity is dropped whole — a
+    /// defaulted `0.0` would be published as a real best price.
+    fn parse_book_ticker(&self, ev: BinanceBookTicker) -> Option<StreamMessage> {
+        let best_bid = (ev.bid_price.parse().ok()?, ev.bid_qty.parse().ok()?);
+        let best_ask = (ev.ask_price.parse().ok()?, ev.ask_qty.parse().ok()?);
+        Some(StreamMessage::BookTicker(BookTicker {
+            exchange: self.exchange_name,
+            symbol: ev.symbol.to_lowercase(),
+            sequence: ev.update_id,
+            // Spot `@bookTicker` carries no time (`T` absent → 0).
+            ex_timestamp: ev.transaction_time * 1_000_000,
+            recv_timestamp: now_ns(),
+            best_bid,
+            best_ask,
+        }))
+    }
+
     fn dispatch(&self, value: serde_json::Value, text: &str) -> Result<Vec<StreamMessage>> {
+        // Book ticker: futures tags it `e == "bookTicker"`; spot sends no `e`
+        // and is recognised by `b` being a price string (depth messages carry
+        // `b`/`bids` as arrays).
+        let event = value.get("e").and_then(|v| v.as_str());
+        if event == Some("bookTicker")
+            || (event.is_none() && value.get("b").is_some_and(|b| b.is_string()))
+        {
+            return match serde_json::from_value::<BinanceBookTicker>(value) {
+                Ok(ev) => {
+                    let msg = self.parse_book_ticker(ev);
+                    if msg.is_none() {
+                        error!("Binance bookTicker with unparseable level - {text}");
+                    }
+                    Ok(msg.into_iter().collect())
+                }
+                Err(e) => {
+                    error!("Failed to parse Binance bookTicker: {e} - {text}");
+                    Ok(vec![])
+                }
+            };
+        }
+
         // Trade stream is the only event with `e == "trade"`. Everything else
         // (spot `@depth20@100ms` has no `e`; futures `@depth20@100ms` has
         // `e == "depthUpdate"`) is routed to the depth parser.
-        if value.get("e").and_then(|v| v.as_str()) == Some("trade") {
+        if event == Some("trade") {
             return match serde_json::from_value::<BinanceTradeEvent>(value) {
                 Ok(ev) => Ok(self.parse_trade(ev).into_iter().collect()),
                 Err(e) => {
@@ -263,5 +302,48 @@ mod tests {
             .parse_message(r#"{"result":null,"id":1}"#)
             .expect("parse ok");
         assert!(msgs.is_empty());
+    }
+
+    #[test]
+    fn parses_spot_book_ticker_from_combined_stream() {
+        let parser = BinanceMessageParser::with_exchange(ExchangeName::BinanceSpot);
+        let text = r#"{"stream":"btcusdt@bookTicker","data":{"u":400900217,"s":"BTCUSDT","b":"97000.10","B":"1.5","a":"97000.20","A":"0.25"}}"#;
+        let msgs = parser.parse_message(text).unwrap();
+        assert_eq!(msgs.len(), 1);
+        match &msgs[0] {
+            StreamMessage::BookTicker(t) => {
+                assert_eq!(t.exchange, ExchangeName::BinanceSpot);
+                assert_eq!(t.symbol, "btcusdt");
+                assert_eq!(t.sequence, 400900217);
+                assert_eq!(t.ex_timestamp, 0);
+                assert!(t.recv_timestamp > 0);
+                assert_eq!(t.best_bid, (97000.10, 1.5));
+                assert_eq!(t.best_ask, (97000.20, 0.25));
+            }
+            other => panic!("expected BookTicker, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn book_ticker_with_bad_price_is_dropped() {
+        let parser = BinanceMessageParser::with_exchange(ExchangeName::BinanceSpot);
+        let text = r#"{"u":1,"s":"BTCUSDT","b":"oops","B":"1.5","a":"97000.20","A":"0.25"}"#;
+        assert!(parser.parse_message(text).unwrap().is_empty());
+    }
+
+    #[test]
+    fn depth_messages_are_not_mistaken_for_book_ticker() {
+        let parser = BinanceMessageParser::with_exchange(ExchangeName::BinanceSpot);
+        let spot = r#"{"stream":"btcusdt@depth20@100ms","data":{"lastUpdateId":7,"bids":[["1.0","2.0"]],"asks":[["1.1","3.0"]]}}"#;
+        assert!(matches!(
+            parser.parse_message(spot).unwrap()[0],
+            StreamMessage::OrderbookUpdate(_)
+        ));
+        let fut = BinanceMessageParser::new();
+        let futures = r#"{"e":"depthUpdate","E":1,"T":2,"s":"BTCUSDT","U":1,"u":2,"pu":0,"b":[["1.0","2.0"]],"a":[["1.1","3.0"]]}"#;
+        assert!(matches!(
+            fut.parse_message(futures).unwrap()[0],
+            StreamMessage::OrderbookUpdate(_)
+        ));
     }
 }

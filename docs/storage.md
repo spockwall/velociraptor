@@ -13,6 +13,10 @@ Append-only binary files written by the recorder crate. Length-prefixed msgpack 
 
 `N` levels = `storage.depth`. Exchange/symbol encoded in the file path.
 
+## Best bid/ask record (`*-bbo.mpack`)
+
+One record per Binance Spot `@bookTicker` message (enabled by `binance_spot.book_ticker: true`). Same schema as a snapshot record with exactly one level per side. `sequence` is the Binance update id `u` (strictly increasing per symbol; repeated and older ids are dropped), `ex_timestamp` is `0` (the stream carries no exchange time), `recv_timestamp` is the local receive time in UTC nanoseconds.
+
 ## Trade record (`*-trades.mpack`)
 
 `ts_ns`, `price`, `size`, `side` (`"BUY"`/`"SELL"`), `fee_rate_bps`, optional `trade_id` (integer or venue UUID string).
@@ -22,7 +26,7 @@ Append-only binary files written by the recorder crate. Length-prefixed msgpack 
 | Source | Path |
 |---|---|
 | Standard (Binance futures, OKX, Hyperliquid) | `{base_path}/{exchange}/{SYMBOL}/{YYYY-MM-DD}.mpack` |
-| Binance Spot (snapshots + trades) | `{base_path}/binance_spot/{symbol}/{YYYY-MM-DD}.mpack` + `…-trades.mpack` |
+| Binance Spot (snapshots + trades + best bid/ask) | `{base_path}/binance_spot/{symbol}/{YYYY-MM-DD}.mpack` + `…-trades.mpack` + `…-bbo.mpack` |
 | Coinbase Exchange (snapshots + trades) | `{base_path}/coinbase/{product_id}/{YYYY-MM-DD}.mpack` + `…-trades.mpack` |
 | Polymarket (rolling windows) | `{base_path}/{base_slug}/{YYYY-MM-DD}/{HH:MM}-{HH:MM}-{up\|down}[-trades].mpack` |
 | Kalshi (rolling windows) | `{base_path}/{series}/{YYYY-MM-DD}/{HH:MM}-{HH:MM}[-trades].mpack` |

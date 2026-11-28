@@ -71,6 +71,23 @@ Same string is the ZMQ topic format.
 
 Spot `@depth20@100ms` has no timestamp → `ex_timestamp = 0`, `recv_timestamp = now_ns()`. Futures `depthUpdate` carries `T` (transaction time, ms — when the book change occurred at the matching engine) → `ex_timestamp` set from `T`, not `E`. Action: always `Snapshot`.
 
+**Best bid/ask (`@bookTicker`, Spot):** one message per change of the best bid or ask, in real time (not batched to 100 ms). Subscribed as `btcusdt@bookTicker` when `binance_spot.book_ticker: true`.
+
+```json
+{"u":400900217,"s":"BNBUSDT","b":"25.35190000","B":"31.21000000","a":"25.36520000","A":"40.66000000"}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `u` | u64 | Order book update id |
+| `s` | str | Uppercase symbol |
+| `b` / `B` | str | Best bid price / qty |
+| `a` / `A` | str | Best ask price / qty |
+
+- The Spot payload has no `e` field and no time. The parser recognises it by `b` being a string (depth sends an array); the futures form carries `"e":"bookTicker"` and is also accepted.
+- Normalised to `BookTicker`, not `OrderbookUpdate`: `sequence = u`, `ex_timestamp = 0`, `recv_timestamp = now_ns()`. A message with an unparseable price or quantity is dropped.
+- It does not pass through the `Orderbook`. The engine drops any `sequence <=` the last one seen for that symbol, so duplicates from overlapping connections keep the first copy.
+
 ---
 
 ## OKX

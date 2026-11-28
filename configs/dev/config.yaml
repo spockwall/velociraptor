@@ -49,6 +49,9 @@ binance:
     - "ethusdt"
 
 binance_spot:
+  # Also subscribe to <symbol>@bookTicker (real-time best bid/ask) →
+  # topic binance_spot_bbo:<symbol>, file <date>-bbo.mpack.
+  book_ticker: true
   enabled: true
   symbols:
     - "btcusdt"

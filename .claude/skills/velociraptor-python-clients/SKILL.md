@@ -43,6 +43,20 @@ To unsubscribe before closing: `dealer.send_json({"action":"unsubscribe","exchan
 
 Full reference subscriber: `zmq_server/examples/orderbook_subscriber.py` — supports all exchanges and BBA mode.
 
+### Real-time best bid/ask (no handshake)
+
+Binance Spot `@bookTicker` is published on its own topic, one frame per exchange message. Only the SUB filter is needed.
+
+```python
+sub.setsockopt(zmq.SUBSCRIBE, b"binance_spot_bbo:btcusdt")   # or b"binance_spot_bbo:" for all symbols
+topic, payload = sub.recv_multipart()
+t = msgpack.unpackb(payload, raw=False)
+# {'exchange': 'binancespot', 'symbol': 'btcusdt', 'sequence': 103866307028,
+#  'ex_timestamp': 0, 'recv_timestamp': ..., 'best_bid': [px, qty], 'best_ask': [px, qty]}
+```
+
+`sequence` is the Binance update id and is strictly increasing per symbol. `scripts/sub_bbo.py [endpoint] [seconds]` measures the rate and checks ordering.
+
 ```bash
 python3 zmq_server/examples/orderbook_subscriber.py                                    # Binance BTC snapshot
 python3 zmq_server/examples/orderbook_subscriber.py --exchange okx --symbol ETH-USDT-SWAP --type bba

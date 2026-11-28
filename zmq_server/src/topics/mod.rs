@@ -9,6 +9,7 @@
 //! - [`user`]   — private user-event channel.
 
 pub mod bba;
+pub mod bbo;
 pub mod snapshot;
 pub mod trade;
 pub mod user;

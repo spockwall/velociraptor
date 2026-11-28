@@ -45,6 +45,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(routes::orderbook::get_bba),
         )
         .route(
+            "/api/bbo/:exchange/:symbol",
+            get(routes::orderbook::get_bbo),
+        )
+        .route(
             "/api/snapshots/:exchange/:symbol",
             get(routes::orderbook::get_snapshots),
         )

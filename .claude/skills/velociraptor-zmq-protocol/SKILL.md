@@ -34,6 +34,7 @@ Frame: `[topic_bytes, msgpack_payload]`. Topic is the STABLE identifier — so s
 | Polymarket rolling | `polymarket:{base_slug}` | `polymarket:btc-updown-15m` |
 | Kalshi rolling | `kalshi:{series}` | `kalshi:KXBTC15M` |
 | Last-trade variant | `{topic}:last_trade` | `polymarket:btc-updown-15m:last_trade` |
+| Real-time best bid/ask (Binance Spot `@bookTicker`) | `{exchange}_bbo:{symbol}` | `binance_spot_bbo:btcusdt` |
 
 For rolling markets, only the UP side is published (Polymarket DOWN tokens are a mirror image of UP; Kalshi has no up/down split). The current window's per-window identifier is carried inside the payload as `full_slug` — see below — so a subscriber on the stable topic detects rollover from the payload, no resubscribe needed.
 
@@ -76,6 +77,8 @@ best_ask   : [price, qty] | null
 spread     : f64 | null
 ```
 
+**Best bid/ask (`BookTicker`):** `{exchange, symbol, sequence, ex_timestamp, recv_timestamp, best_bid:[px,qty], best_ask:[px,qty]}`. One frame per `@bookTicker` message, published without a ROUTER handshake when `binance_spot.book_ticker: true`. `sequence` is the Binance update id `u`; repeated and older ids are dropped per symbol. `ex_timestamp` is `0`. The topic deliberately does not start with `binance_spot:{symbol}`, so depth subscribers do not receive it through ZeroMQ prefix matching.
+
 **`last_trade` (LastTradePrice):** same `full_slug` field; published on the `:last_trade` topic suffix above.
 
 ### Internal event variants
@@ -86,6 +89,7 @@ The Rust-side `StreamEvent` enum carries the dispatch info needed to pick the st
 StreamEvent::OrderbookSnapshot(OrderbookSnapshot)       // static exchanges
 StreamEvent::RollingSnapshot { base_slug, snap }        // rolling — publishes on `{exchange}:{base_slug}`
 StreamEvent::LastTradePrice(LastTradePrice)             // static
+StreamEvent::BookTicker(BookTicker)                     // Binance Spot @bookTicker — publishes on `{exchange}_bbo:{symbol}`
 StreamEvent::RollingLastTradePrice { base_slug, trade } // rolling — publishes on `{exchange}:{base_slug}:last_trade`
 ```
 

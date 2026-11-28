@@ -93,6 +93,9 @@ pub fn attach_recorder(system: &mut StreamSystem, cfg: Option<recorder::StorageC
                 Ok(StreamEvent::RollingLastTradePrice { trade, .. }) => {
                     let _ = rec_tx.send(recorder::RecorderEvent::Trade(trade));
                 }
+                Ok(StreamEvent::BookTicker(ticker)) => {
+                    let _ = rec_tx.send(recorder::RecorderEvent::BookTicker(ticker));
+                }
                 Ok(StreamEvent::User(ev)) => {
                     let _ = rec_tx.send(recorder::RecorderEvent::UserEvent(ev));
                 }
