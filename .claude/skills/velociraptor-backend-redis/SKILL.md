@@ -125,9 +125,11 @@ Caching the cursor in Redis (not just memory) means a backend restart resumes in
 
 ## Polymarket auto-redeem watcher
 
-`backend/src/routes/redeem.rs::watch_loop` is a third background task spawned by `bin/backend.rs`. Polymarket normally auto-redeems winning positions within a few minutes of resolution (observed ~2 min on updown markets); when their pipeline breaks, winning shares sit unconverted. Every `poll_secs` the watcher hits the public data-api (`/positions?user={w}&redeemable=true`) for each watched wallet and:
+`backend/src/routes/redeem.rs::watch_loop` is a third background task spawned by `bin/backend.rs`. Polymarket normally auto-redeems winning positions within a few minutes of resolution (observed ~2 min on updown markets); when their pipeline breaks, winning shares sit unconverted. Every `poll_secs` the watcher hits the public Data API v2 (`/v2/positions?user={w}&status=REDEEMABLE`, following `pagination.next_cursor`) for each watched wallet and:
 
-- times each **winning** redeemable position (`currentValue >= min_value_usd`) via the per-wallet hash `pm:redeem:first_seen:{wallet}` — persisted so restarts don't reset the clocks. Losing positions are also `redeemable: true` upstream but worth $0 and never auto-redeemed, so they're excluded by the value filter (never alert);
+Data API v1 (`/positions`) was retired on 2026-11-02 and returns `410`; v2 wraps rows in `data` and uses snake_case (`token_id`, `current_size`, `current_price`). The status blob keeps the old key names (`asset`, `size`, `cur_price`). The wallet-explorer routes in `pmexplorer.rs` use v2 as well (`/v2/positions`, `/v2/trades`, `/v2/activity`, `/v2/value`, `/v2/user-pnl`, `/v2/holders`, `/v2/leaderboard`; the separate `lb-api` and `user-pnl-api` hosts are retired too) and translate the responses back to the v1 camelCase shapes the frontend types describe.
+
+- times each **winning** redeemable position (`current_value >= min_value_usd`) via the per-wallet hash `pm:redeem:first_seen:{wallet}` — persisted so restarts don't reset the clocks. Losing positions are also `redeemable: true` upstream but worth $0 and never auto-redeemed, so they're excluded by the value filter (never alert);
 - ERROR-logs once per stuck episode when a position stays redeemable past `alert_after_secs` (default 900) — this lands in `backend/{day}.error.log`, gets tailed onto `system:error_logs`, and shows on the frontend Logs page;
 - INFO-logs and drops the timer when a position leaves the redeemable set (auto-redeem caught up, or manual redeem);
 - writes the full status blob (JSON, per-wallet `stuck_count` / `stuck_value_usd` / positions with `waiting_secs`) to `pm:redeem:status`, read by `GET /api/pm/redeem-status`;

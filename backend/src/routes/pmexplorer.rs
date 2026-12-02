@@ -7,13 +7,20 @@
 //! them server-side so the browser keeps talking only to `/api` (no CORS) and
 //! so we can cache the heavier, slow-changing responses in Redis.
 //!
-//! Upstream surfaces (verified live):
-//!   - `https://data-api.polymarket.com/positions?user=<wallet>`
-//!   - `https://data-api.polymarket.com/activity?user=<wallet>[&type=TRADE]`
-//!   - `https://data-api.polymarket.com/value?user=<wallet>`   → `[{user,value}]`
-//!   - `https://data-api.polymarket.com/holders?market=<conditionId>`
-//!   - `https://lb-api.polymarket.com/volume|profit?window=<w>&limit=<n>`
+//! Upstream is Polymarket's Data API v2 (verified live 2026-12-03). Data API
+//! v1 and the separate `lb-api` / `user-pnl-api` hosts were retired on
+//! 2026-11-02 and answer `410 Gone`.
+//!   - `/v2/positions?user=<wallet>[&status=CLOSED]`
+//!   - `/v2/trades?user=<wallet>`, `/v2/activity?user=<wallet>[&type=TRADE]`
+//!   - `/v2/value?user=<wallet>`, `/v2/user-pnl?user=<wallet>`
+//!   - `/v2/holders?condition=<conditionId>`
+//!   - `/v2/leaderboard?sort_by=VOLUME|PNL&time_period=<p>`
 //!   - `https://gamma-api.polymarket.com/markets/slug/<slug>`  (liquidity/volume)
+//!
+//! v2 wraps every payload in `data` and uses snake_case. The handlers
+//! translate back to the v1 shapes (bare arrays, camelCase, v1 field names)
+//! that the frontend types in `frontend/src/lib/api.ts` describe, so this
+//! module is the only place that knows about the upstream change.
 //!
 //! Routes:
 //!   - `/api/pm/positions/:wallet`
@@ -36,10 +43,8 @@ use crate::error::ApiError;
 use crate::state::AppState;
 
 pub(crate) const DATA_API: &str = "https://data-api.polymarket.com";
-const LB_API: &str = "https://lb-api.polymarket.com";
 const GAMMA_API: &str = "https://gamma-api.polymarket.com";
 const SITE_API: &str = "https://polymarket.com/api";
-const PNL_API: &str = "https://user-pnl-api.polymarket.com";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -92,6 +97,83 @@ async fn fetch_json(
     resp.json()
         .await
         .map_err(|e| ApiError::Decode(format!("{what} json: {e}")))
+}
+
+/// GET a Data API v2 route and return its `data` payload with every object
+/// key converted to camelCase. `path_and_query` starts after `/v2/`.
+///
+/// Only the first page is read: every caller asks for a bounded, newest-first
+/// or best-first view, not a complete listing.
+async fn fetch_v2(
+    http: &reqwest::Client,
+    path_and_query: &str,
+    what: &str,
+) -> Result<serde_json::Value, ApiError> {
+    let url = format!("{DATA_API}/v2/{path_and_query}");
+    let mut body = fetch_json(http, &url, what).await?;
+    Ok(camelize(
+        body.get_mut("data")
+            .map(serde_json::Value::take)
+            .unwrap_or_default(),
+    ))
+}
+
+/// `snake_case` → `camelCase` for one key.
+fn camel_key(k: &str) -> String {
+    let mut out = String::with_capacity(k.len());
+    let mut upper = false;
+    for c in k.chars() {
+        if c == '_' {
+            upper = true;
+        } else if upper {
+            out.extend(c.to_uppercase());
+            upper = false;
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Recursively camelCase every object key.
+fn camelize(v: serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    match v {
+        Value::Object(m) => Value::Object(
+            m.into_iter()
+                .map(|(k, v)| (camel_key(&k), camelize(v)))
+                .collect(),
+        ),
+        Value::Array(a) => Value::Array(a.into_iter().map(camelize).collect()),
+        other => other,
+    }
+}
+
+/// Copy `from` to `to` on every row of an array payload, for fields v2
+/// renamed (not just re-cased). Rows that already have `to` are left alone.
+fn alias_rows(v: &mut serde_json::Value, aliases: &[(&str, &str)]) {
+    let Some(rows) = v.as_array_mut() else { return };
+    for row in rows {
+        let Some(obj) = row.as_object_mut() else {
+            continue;
+        };
+        for (from, to) in aliases {
+            if !obj.contains_key(*to) {
+                if let Some(val) = obj.get(*from).cloned() {
+                    obj.insert((*to).to_string(), val);
+                }
+            }
+        }
+    }
+}
+
+/// An empty v2 listing is `data: null` or `[]`; the frontend expects `[]`.
+fn rows_or_empty(v: serde_json::Value) -> serde_json::Value {
+    if v.is_array() {
+        v
+    } else {
+        serde_json::json!([])
+    }
 }
 
 /// Cache-first fetch: return the cached JSON if present, else fetch via
@@ -171,13 +253,40 @@ pub(crate) async fn get_positions(
     Path(wallet): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let w = require_address(&wallet)?;
-    let url = format!("{DATA_API}/positions?user={w}&sizeThreshold=0");
-    Ok(Json(fetch_json(&s.gamma, &url, "positions").await?))
+    // Default status is OPEN, which still lists held positions that have
+    // become redeemable (each row carries the `redeemable` flag).
+    let mut v = rows_or_empty(
+        fetch_v2(
+            &s.gamma,
+            &format!("positions?user={w}&limit=500"),
+            "positions",
+        )
+        .await?,
+    );
+    alias_rows(
+        &mut v,
+        &[
+            ("tokenId", "asset"),
+            ("currentSize", "size"),
+            ("currentPrice", "curPrice"),
+            ("unrealizedPnl", "cashPnl"),
+        ],
+    );
+    // v1 `initialValue` was the entry cost of what is still held.
+    if let Some(rows) = v.as_array_mut() {
+        for row in rows {
+            let f = |k: &str| row.get(k).and_then(|x| x.as_f64()).unwrap_or(0.0);
+            let initial = f("size") * f("avgPrice");
+            if let Some(obj) = row.as_object_mut() {
+                obj.insert("initialValue".into(), serde_json::json!(initial));
+            }
+        }
+    }
+    Ok(Json(v))
 }
 
-/// Resolved/closed positions — dedicated data-api endpoint carrying
-/// per-market `realizedPnl` + `timestamp`. Cleaner than filtering `/positions`
-/// by `redeemable`.
+/// Resolved/closed positions — `/v2/positions?status=CLOSED`, carrying
+/// per-market `realizedPnl`. `timestamp` is the position's last event.
 pub(crate) async fn get_closed_positions(
     State(s): State<Arc<AppState>>,
     Path(wallet): Path<String>,
@@ -185,14 +294,28 @@ pub(crate) async fn get_closed_positions(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let w = require_address(&wallet)?;
     let limit = q.limit.unwrap_or(100).min(500);
-    let sort_by = q.sort_by.as_deref().unwrap_or("REALIZEDPNL");
+    // v1 spelled the default sort `REALIZEDPNL`; v2 rejects it.
+    let sort_by = match q.sort_by.as_deref() {
+        None | Some("REALIZEDPNL") => "REALIZED_PNL",
+        Some(other) => other,
+    };
     let dir = q.sort_direction.as_deref().unwrap_or("DESC");
-    let url = format!(
-        "{DATA_API}/closed-positions?user={w}&limit={limit}&sortBy={}&sortDirection={}",
+    let path = format!(
+        "positions?user={w}&status=CLOSED&limit={limit}&sort_by={}&sort_direction={}",
         enc(sort_by),
         enc(dir),
     );
-    Ok(Json(fetch_json(&s.gamma, &url, "closed-positions").await?))
+    let mut v = rows_or_empty(fetch_v2(&s.gamma, &path, "closed-positions").await?);
+    alias_rows(
+        &mut v,
+        &[
+            ("tokenId", "asset"),
+            ("totalSize", "totalBought"),
+            ("currentPrice", "curPrice"),
+            ("lastEventAt", "timestamp"),
+        ],
+    );
+    Ok(Json(v))
 }
 
 /// On-chain trades for a wallet. `takerOnly=true` (default) returns only the
@@ -206,8 +329,10 @@ pub(crate) async fn get_trades(
     let w = require_address(&wallet)?;
     let limit = q.limit.unwrap_or(100).min(500);
     let taker = q.taker_only.unwrap_or(true);
-    let url = format!("{DATA_API}/trades?user={w}&limit={limit}&takerOnly={taker}");
-    Ok(Json(fetch_json(&s.gamma, &url, "trades").await?))
+    let path = format!("trades?user={w}&limit={limit}&taker_only={taker}");
+    let mut v = rows_or_empty(fetch_v2(&s.gamma, &path, "trades").await?);
+    alias_rows(&mut v, &[("tokenId", "asset")]);
+    Ok(Json(v))
 }
 
 pub(crate) async fn get_activity(
@@ -216,12 +341,14 @@ pub(crate) async fn get_activity(
     Query(q): Query<ActivityQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let w = require_address(&wallet)?;
-    let mut url = format!("{DATA_API}/activity?user={w}");
+    let mut path = format!("activity?user={w}");
     if let Some(t) = q.kind.as_deref().filter(|t| !t.is_empty()) {
-        url.push_str(&format!("&type={}", enc(t)));
+        path.push_str(&format!("&type={}", enc(t)));
     }
-    url.push_str(&format!("&limit={}", q.limit.unwrap_or(100).min(500)));
-    Ok(Json(fetch_json(&s.gamma, &url, "activity").await?))
+    path.push_str(&format!("&limit={}", q.limit.unwrap_or(100).min(500)));
+    let mut v = rows_or_empty(fetch_v2(&s.gamma, &path, "activity").await?);
+    alias_rows(&mut v, &[("tokenId", "asset")]);
+    Ok(Json(v))
 }
 
 pub(crate) async fn get_value(
@@ -229,21 +356,17 @@ pub(crate) async fn get_value(
     Path(wallet): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let w = require_address(&wallet)?;
-    let url = format!("{DATA_API}/value?user={w}");
-    // Upstream returns `[{user, value}]`; flatten so the UI gets a plain object.
-    let raw = fetch_json(&s.gamma, &url, "value").await?;
-    let value = raw
-        .as_array()
-        .and_then(|a| a.first())
-        .and_then(|o| o.get("value"))
-        .and_then(|v| v.as_f64())
-        .unwrap_or(0.0);
+    // Upstream returns `{proxy_wallet, value}`; an unknown wallet is `null`.
+    let raw = fetch_v2(&s.gamma, &format!("value?user={w}"), "value").await?;
+    let value = raw.get("value").and_then(|v| v.as_f64()).unwrap_or(0.0);
     Ok(Json(serde_json::json!({ "user": w, "value": value })))
 }
 
 /// P&L time-series — the data behind the profile-page chart. Each point is
-/// `{ t: unix_secs, p: cumulative_pnl_usd }`; the last point is the current
-/// total P&L (matches lb-api `/profit`).
+/// `{ t: unix_secs, p: cumulative_pnl_usd }`. `p` is v2's `position_pnl`
+/// (realized + unrealized on positions). Its last point equals the `pnl`
+/// that `/v2/leaderboard` ranks by, so the chart and the leaderboard agree;
+/// `economic_pnl` also counts rewards and other income and does not.
 pub(crate) async fn get_pnl(
     State(s): State<Arc<AppState>>,
     Path(wallet): Path<String>,
@@ -260,9 +383,24 @@ pub(crate) async fn get_pnl(
         Some("1h") => "1h",
         _ => "1d",
     };
-    let url =
-        format!("{PNL_API}/user-pnl?user_address={w}&interval={interval}&fidelity={fidelity}");
-    Ok(Json(fetch_json(&s.gamma, &url, "pnl").await?))
+    let path = format!("user-pnl?user={w}&interval={interval}&fidelity={fidelity}");
+    let raw = fetch_v2(&s.gamma, &path, "pnl").await?;
+    let points: Vec<serde_json::Value> = raw
+        .get("points")
+        .and_then(|p| p.as_array())
+        .map(|pts| {
+            pts.iter()
+                .filter_map(|pt| {
+                    let t = pt.get("timestamp")?.as_i64()?;
+                    let p = ["positionPnl", "realizedPnl"]
+                        .iter()
+                        .find_map(|k| pt.get(*k).and_then(|v| v.as_f64()))?;
+                    Some(serde_json::json!({ "t": t, "p": p }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(Json(serde_json::Value::Array(points)))
 }
 
 pub(crate) async fn get_holders(
@@ -277,8 +415,14 @@ pub(crate) async fn get_holders(
     }
     let cid = cid.to_string();
     let key = format!("pm:holders:{cid}");
-    let url = format!("{DATA_API}/holders?market={cid}");
-    let v = cached(&s, &key, 60, fetch_json(&s.gamma, &url, "holders")).await?;
+    let path = format!("holders?condition={}&limit=100", enc(&cid));
+    let v = cached(&s, &key, 60, async {
+        // One group per outcome token: `{tokenId, holders: [...]}`.
+        let mut v = rows_or_empty(fetch_v2(&s.gamma, &path, "holders").await?);
+        alias_rows(&mut v, &[("tokenId", "token")]);
+        Ok(v)
+    })
+    .await?;
     Ok(Json(v))
 }
 
@@ -297,9 +441,48 @@ pub(crate) async fn get_leaderboard(
     };
     let limit = q.limit.unwrap_or(20).min(100);
     let key = format!("pm:lb:{metric}:{window}:{limit}");
-    let url = format!("{LB_API}/{metric}?window={window}&limit={limit}");
-    let v = cached(&s, &key, 60, fetch_json(&s.gamma, &url, "leaderboard")).await?;
+    let v = cached(&s, &key, 60, leaderboard(&s.gamma, metric, window, limit)).await?;
     Ok(Json(v))
+}
+
+/// `/v2/leaderboard`, reshaped to the retired lb-api rows:
+/// `{proxyWallet, name, pseudonym, amount, profileImage}` where `amount` is
+/// the ranked quantity (volume or P&L).
+async fn leaderboard(
+    http: &reqwest::Client,
+    metric: &str,
+    window: &str,
+    limit: u32,
+) -> Result<serde_json::Value, ApiError> {
+    let (sort_by, amount_key) = match metric {
+        "profit" => ("PNL", "pnl"),
+        _ => ("VOLUME", "volume"),
+    };
+    let period = match window {
+        "7d" => "week",
+        "30d" => "month",
+        _ => "all",
+    };
+    let path = format!("leaderboard?sort_by={sort_by}&time_period={period}&limit={limit}");
+    let raw = rows_or_empty(fetch_v2(http, &path, "leaderboard").await?);
+    let rows: Vec<serde_json::Value> = raw
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|e| {
+                    let s = |k: &str| e.get(k).and_then(|v| v.as_str()).unwrap_or("");
+                    serde_json::json!({
+                        "proxyWallet": s("userId"),
+                        "name": s("userName"),
+                        "pseudonym": "",
+                        "amount": e.get(amount_key).and_then(|v| v.as_f64()).unwrap_or(0.0),
+                        "profileImage": s("profileImage"),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(serde_json::Value::Array(rows))
 }
 
 pub(crate) async fn get_market(
@@ -357,8 +540,7 @@ pub(crate) async fn resolve(
     }
     // Best-effort: scan a generous slice of the all-time volume leaderboard for
     // a case-insensitive name/pseudonym hit.
-    let url = format!("{LB_API}/volume?window=all&limit=500");
-    let body = fetch_json(&s.gamma, &url, "resolve leaderboard").await?;
+    let body = leaderboard(&s.gamma, "volume", "all", 500).await?;
     if let Some(arr) = body.as_array() {
         for e in arr {
             let hit = ["name", "pseudonym"]
@@ -378,4 +560,42 @@ pub(crate) async fn resolve(
     Err(ApiError::NotFound(format!(
         "could not resolve '{id}' to a wallet — paste a 0x address"
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn camelize_converts_nested_keys() {
+        let v = camelize(json!({
+            "proxy_wallet": "0x1",
+            "holders": [{"outcome_index": 0, "profile_image_optimized": ""}],
+            "already": 1
+        }));
+        assert_eq!(
+            v,
+            json!({
+                "proxyWallet": "0x1",
+                "holders": [{"outcomeIndex": 0, "profileImageOptimized": ""}],
+                "already": 1
+            })
+        );
+    }
+
+    #[test]
+    fn alias_rows_adds_v1_names_without_overwriting() {
+        let mut v = json!([{"tokenId": "7", "size": 1.0, "currentSize": 2.0}]);
+        alias_rows(&mut v, &[("tokenId", "asset"), ("currentSize", "size")]);
+        assert_eq!(v[0]["asset"], "7");
+        // `size` already existed, so it is kept.
+        assert_eq!(v[0]["size"], 1.0);
+    }
+
+    #[test]
+    fn null_listing_becomes_an_empty_array() {
+        assert_eq!(rows_or_empty(json!(null)), json!([]));
+        assert_eq!(rows_or_empty(json!([1])), json!([1]));
+    }
 }
