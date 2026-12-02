@@ -1,8 +1,6 @@
 pub mod polymarket {
     /// Production CLOB v2 host. Cutover from v1 was 2026-04-28.
     pub const BASE_URL: &str = "https://clob.polymarket.com";
-    /// Testnet / preprod CLOB v2 host.
-    pub const TESTNET_BASE_URL: &str = "https://clob-v2.polymarket.com";
 
     pub mod endpoints {
         // Order endpoints

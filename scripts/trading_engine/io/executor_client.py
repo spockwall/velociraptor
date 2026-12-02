@@ -24,7 +24,7 @@ from __future__ import annotations
 import itertools
 import time
 from contextlib import AbstractContextManager
-from typing import Any
+from typing import Any, Optional
 
 import msgpack
 import zmq
@@ -60,20 +60,31 @@ def place(
     qty: float,
     kind: str = "limit",
     tif: str = "GTC",
+    market_version: Optional[str] = None,
 ) -> dict[str, Any]:
+    """Build a `place` request.
+
+    `market_version` is Polymarket-only: Gamma's `version` for the market
+    (`"v1"` or `"v2"`). When omitted the executor looks it up from the CLOB
+    order book, which costs one extra round trip the first time it sees a
+    symbol.
+    """
+    action: dict[str, Any] = {
+        "action": "place",
+        "client_oid": client_oid,
+        "symbol": symbol,
+        "side": side,
+        "kind": kind,
+        "px": px,
+        "qty": qty,
+        "tif": tif,
+    }
+    if market_version is not None:
+        action["market_version"] = market_version
     return {
         "req_id": _next_req_id(),
         "exchange": exchange,
-        "action": {
-            "action": "place",
-            "client_oid": client_oid,
-            "symbol": symbol,
-            "side": side,
-            "kind": kind,
-            "px": px,
-            "qty": qty,
-            "tif": tif,
-        },
+        "action": action,
     }
 
 

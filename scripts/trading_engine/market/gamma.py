@@ -60,8 +60,28 @@ def fetch_asset_ids(full_slug: str) -> Optional[tuple[str, str]]:
     rolling-window full_slug, or `None` if the slug isn't open / Gamma
     is unreachable / response shape is unexpected.
 
-    Index 0 of Gamma's `clobTokenIds` is Yes/Up; index 1 is No/Down —
-    matches the Rust resolver's convention (`PolymarketLabeledAsset`).
+    Index 0 is Yes/Up; index 1 is No/Down — matches the Rust resolver's
+    convention (`PolymarketLabeledAsset`). See `fetch_market_ids` for
+    which Gamma field the ids come from.
+    """
+    m = fetch_market_ids(full_slug)
+    return None if m is None else (m[0], m[1])
+
+
+def fetch_market_ids(full_slug: str) -> Optional[tuple[str, str, str]]:
+    """Return `(up_asset_id, down_asset_id, version)` for a Polymarket
+    rolling-window full_slug, or `None` on any failure.
+
+    `version` is Gamma's market protocol and selects the id field, as
+    Polymarket's migration guide requires ("choose the ID field by
+    `version`, even when both fields are present"):
+      - `"v2"` → `positionIds` (a JSON array of decimal strings)
+      - `"v1"` → `clobTokenIds` (a JSON-encoded string)
+    A market without `version` predates Protocol V2 and is treated as
+    `"v1"`. Any other value is rejected: its ids cannot be signed for.
+
+    Pass `version` to `OrderRouter.place_*` as `market_version` so the
+    executor signs for the right exchange without a lookup.
     """
     url = f"{_GAMMA_BASE}/{full_slug}"
     req = urllib.request.Request(url, headers=_HEADERS)
@@ -78,17 +98,26 @@ def fetch_asset_ids(full_slug: str) -> Optional[tuple[str, str]]:
         log.warning("gamma: %s failed: %s", full_slug, e)
         return None
 
-    raw = body.get("clobTokenIds")
+    version = body.get("version") or "v1"
+    if version == "v2":
+        field = "positionIds"
+    elif version == "v1":
+        field = "clobTokenIds"
+    else:
+        log.warning("gamma: %s: unsupported market version %r", full_slug, version)
+        return None
+
+    raw = body.get(field)
     if isinstance(raw, str):
         try:
             ids = json.loads(raw)
         except json.JSONDecodeError:
-            log.warning("gamma: %s: clobTokenIds is non-JSON string", full_slug)
+            log.warning("gamma: %s: %s is non-JSON string", full_slug, field)
             return None
     elif isinstance(raw, list):
         ids = raw
     else:
-        log.warning("gamma: %s: clobTokenIds missing/unexpected", full_slug)
+        log.warning("gamma: %s: %s missing/unexpected", full_slug, field)
         return None
 
     if not isinstance(ids, list) or len(ids) < 2:
@@ -98,4 +127,4 @@ def fetch_asset_ids(full_slug: str) -> Optional[tuple[str, str]]:
     if not up or not down:
         log.warning("gamma: %s: empty token id in response", full_slug)
         return None
-    return up, down
+    return up, down, version

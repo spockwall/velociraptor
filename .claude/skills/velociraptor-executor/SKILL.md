@@ -77,6 +77,13 @@ Kalshi conventions (`executor/src/rest/kalshi.rs`):
 - **Polymarket:** decimal token-id string. `client_oid` is **not** sent to the
   CLOB (no salt derivation); it exists only in the executor's registry/audit.
 
+## Polymarket order path
+
+- **Version routing.** `PlaceOne.market_version` (`v1`/`v2`, from Gamma `version`) selects the exchange: `v2` → SDK `.position_id()` → ExchangeV3, EIP-712 domain version `"3"`; `v1` → `.token_id()` → CTF exchange, version `"2"`. When omitted, the executor reads `version` from `GET /book` and caches it per symbol. A wrong version is rejected by the CLOB as `invalid … signature`.
+- **Direct post.** The SDK (`polymarket_client_sdk_v2` 0.9.1) only builds and signs. `post_signed` sends `POST /order` itself with L2 HMAC headers, because the SDK's `post_order` polls `/trades` for up to 30 s after a match to collect settlement hashes. Consequence: `FillInfo.transaction_hashes` is empty on fills; `trade_ids` and matched amounts are still returned.
+- **Host.** Always `https://clob.polymarket.com`. There is no testnet; every environment trades real funds.
+- **Wallet.** `signature_type` `eoa` / `proxy` / `gnosis_safe`. Raw EOAs are refused by the CLOB (`maker address not allowed`); Deposit Wallets (type 3) are not supported yet. V2 needs its own approvals on the funder: pUSD → ExchangeV3, PositionManager `setApprovalForAll(ExchangeV3)`.
+
 ## Time-in-force mapping
 
 | `tif` | Polymarket limit | Polymarket market | Kalshi limit | Kalshi market |
@@ -153,5 +160,5 @@ Not implemented as a client-heartbeat timer.
 
 ```bash
 cargo test -p executor                                  # unit + ZMQ round-trip
-cargo test -p executor --features integration_tests     # live Kalshi demo / Polymarket testnet (creds required)
+cargo test -p executor --features integration_tests     # live Kalshi + live Polymarket CLOB, real funds (creds required)
 ```

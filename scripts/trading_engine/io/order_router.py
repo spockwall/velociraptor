@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 from ..typings.orders import FillInfo
 from .event_log import EventLog
@@ -82,11 +82,21 @@ class OrderRouter:
         exchange: str = "polymarket",
         timeout_ms: int = 10_000,
         event_log: Optional[EventLog] = None,
+        version_lookup: Optional[Callable[[str], Optional[str]]] = None,
     ):
         self._endpoint = endpoint
         self._exchange = exchange
         self._cli = ExecutorClient(endpoint, timeout_ms=timeout_ms)
         self._event_log = event_log
+        # symbol -> Polymarket market version ("v1"/"v2"), normally
+        # `MarketState.market_version`. Used when a caller does not pass
+        # `market_version` itself; `None` leaves the lookup to the executor.
+        self._version_lookup = version_lookup
+
+    def _market_version(self, symbol: str, explicit: Optional[str]) -> Optional[str]:
+        if explicit is not None or self._version_lookup is None:
+            return explicit
+        return self._version_lookup(symbol)
 
     # ── lifecycle ──
 
@@ -110,6 +120,9 @@ class OrderRouter:
         # Attribution for the event log; ignored when no EventLog attached.
         strategy: Optional[str] = None,
         label: Optional[str] = None,
+        # Polymarket only: Gamma `version` ("v1"/"v2"). None lets the
+        # executor look it up.
+        market_version: Optional[str] = None,
     ) -> dict:
         """Place a GTC limit. Returns the inner OrderAck dict on success.
         Raises RuntimeError on Err.
@@ -130,6 +143,7 @@ class OrderRouter:
             qty=qty,
             kind="limit",
             tif=tif,
+            market_version=self._market_version(symbol, market_version),
         )
         resp = self._cli.send(req)
         latency_ms = resp.get("_meta", {}).get("latency_ms")
@@ -178,6 +192,9 @@ class OrderRouter:
         # Attribution for the event log.
         strategy: Optional[str] = None,
         label: Optional[str] = None,
+        # Polymarket only: Gamma `version` ("v1"/"v2"). None lets the
+        # executor look it up.
+        market_version: Optional[str] = None,
     ) -> dict:
         """Place a market order. Returns the inner OrderAck dict on success;
         raises `RuntimeError` on Err. On the Polymarket path the ack's
@@ -215,6 +232,7 @@ class OrderRouter:
             qty=qty,
             kind="market",
             tif=tif_u,
+            market_version=self._market_version(symbol, market_version),
         )
         resp = self._cli.send(req)
         latency_ms = resp.get("_meta", {}).get("latency_ms")

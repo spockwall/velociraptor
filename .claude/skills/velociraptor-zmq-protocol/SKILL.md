@@ -154,7 +154,7 @@ action   : OrderAction   # tagged by "action" field
 
 | `action` | Extra fields |
 |---|---|
-| `place` | `client_oid`, `symbol`, `side`, `kind`(`limit`\|`market`), `px`, `qty`, `tif`(`GTC`\|`IOC`\|`FOK`\|`GTD`) |
+| `place` | `client_oid`, `symbol`, `side`, `kind`(`limit`\|`market`), `px`, `qty`, `tif`(`GTC`\|`IOC`\|`FOK`\|`GTD`), optional `market_version`(`v1`\|`v2`) |
 | `place_batch` | `orders: [PlaceOne]` |
 | `update` | `client_oid`, `exchange_oid`, `new_px?`, `new_qty?` |
 | `cancel` | `exchange_oid` |
@@ -162,7 +162,9 @@ action   : OrderAction   # tagged by "action" field
 | `cancel_market` | `symbol` |
 | `heartbeat` | — (returns a static `heartbeat_ok`; no dead-man timer behind it) |
 
-`PlaceOne = { client_oid, symbol, side, kind, px, qty, tif }`
+`PlaceOne = { client_oid, symbol, side, kind, px, qty, tif, market_version? }`
+
+`market_version` is Polymarket-only and mirrors Gamma's `version`. `v2` markets (Protocol V2: all new crypto markets since 2026-12-01) are signed for ExchangeV3 with EIP-712 domain version `"3"`; `v1` markets keep the CTF exchange and domain version `"2"`. The same decimal id goes in `symbol` either way. When the field is omitted the executor reads the version from the CLOB order book (`GET /book`, whose `version` is `"v2"` or absent) and caches it per symbol, so only the first order on a symbol pays the extra round trip. A failed or unrecognised lookup rejects the order.
 
 `tif` semantics per venue: `IOC` → Polymarket `FAK` (partial fill, rest
 cancelled) / Kalshi `immediate_or_cancel`; `FOK` is all-or-nothing on both.

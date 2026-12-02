@@ -14,8 +14,16 @@
 //! The hand-rolled HMAC + EIP-712 signing path is gone (was `eip712.rs` +
 //! 524-LOC `polymarket.rs`). The SDK owns wire correctness now.
 
+use std::num::NonZeroUsize;
 use std::str::FromStr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+use base64::engine::general_purpose::URL_SAFE;
+use base64::Engine as _;
+use hmac::{Hmac, Mac};
+use lru::LruCache;
+use secrecy::ExposeSecret as _;
+use sha2::Sha256;
 
 use async_trait::async_trait;
 use chrono::Utc;
@@ -23,13 +31,15 @@ use credentials::polymarket::PolymarketCredentials;
 use polymarket_client_sdk_v2::auth::state::Authenticated;
 use polymarket_client_sdk_v2::auth::{LocalSigner, Normal, Signer};
 use protocol::orders::{
-    FillInfo, HeartbeatAck, OrderAck, OrderError, OrderKind, OrderStatus, PlaceOne, Side, Tif,
+    FillInfo, HeartbeatAck, MarketVersion, OrderAck, OrderError, OrderKind, OrderStatus, PlaceOne,
+    Side, Tif,
 };
 // `LocalSigner` is generic; `from_str` produces this concrete shape (k256
 // ECDSA key) — same as `alloy_signer_local::PrivateKeySigner`.
 type PrivKeySigner = LocalSigner<k256::ecdsa::SigningKey>;
 use polymarket_client_sdk_v2::clob::types::request::{CancelMarketOrderRequest, OrdersRequest};
 use polymarket_client_sdk_v2::clob::types::response::PostOrderResponse;
+use polymarket_client_sdk_v2::clob::types::SignedOrder;
 use polymarket_client_sdk_v2::clob::types::{
     Amount, OrderStatusType, OrderType, Side as SdkSide, SignatureType,
 };
@@ -39,6 +49,13 @@ use polymarket_client_sdk_v2::{derive_proxy_wallet, derive_safe_wallet};
 
 use super::{RestOrderClient, TargetPrice};
 use crate::error::map_internal;
+
+/// CLOB order-placement path.
+const ORDER_PATH: &str = "/order";
+
+/// Upper bound on cached market versions. Each rolling window mints two new
+/// ids, so this covers days of 15-minute markets.
+const VERSION_CACHE_CAP: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
 
 /// Polygon mainnet chain id — required by `LocalSigner` for the v2 EIP-712
 /// domain.
@@ -58,6 +75,13 @@ pub struct PolymarketRestClient {
     /// market-discovery surface is shaped differently and `RestOrderClient`
     /// callers rely on this exact accessor.
     http: reqwest::Client,
+    /// CLOB host, kept for the unauthenticated order-book lookup in
+    /// `market_version()`.
+    base_url: String,
+    /// Market protocol per asset id. An id never changes protocol, so
+    /// entries are never invalidated; the LRU bound only caps memory as
+    /// rolling windows mint new ids.
+    versions: Mutex<LruCache<String, MarketVersion>>,
 }
 
 impl PolymarketRestClient {
@@ -85,7 +109,8 @@ impl PolymarketRestClient {
         let sig_type = parse_signature_type(creds.signature_type.as_deref())?;
         let funder = resolve_funder(&creds, &signer, sig_type)?;
 
-        let unauth = Client::new(&base_url.into(), Config::default())
+        let base_url: String = base_url.into();
+        let unauth = Client::new(&base_url, Config::default())
             .map_err(|e| anyhow::anyhow!("polymarket sdk Client::new: {e}"))?;
         let mut auth = unauth.authentication_builder(&signer);
         if let Some(t) = sig_type {
@@ -107,7 +132,137 @@ impl PolymarketRestClient {
             client: Arc::new(client),
             signer: Arc::new(signer),
             http,
+            base_url: base_url.trim_end_matches('/').to_string(),
+            versions: Mutex::new(LruCache::new(VERSION_CACHE_CAP)),
         })
+    }
+
+    /// Resolve which Polymarket protocol `p.symbol` trades on.
+    ///
+    /// The SDK signs for whichever exchange the builder call selects and
+    /// cannot tell the two apart, so a wrong answer here produces an order
+    /// the CLOB rejects. Order of preference:
+    ///   1. `p.market_version`, set by a caller that read Gamma's `version`.
+    ///   2. The per-symbol cache.
+    ///   3. The CLOB order book, whose `version` field is `"v2"` on V2
+    ///      markets and absent on CTF markets.
+    ///
+    /// A failed or unrecognised lookup is an error; guessing would sign for
+    /// the wrong exchange.
+    async fn market_version(&self, p: &PlaceOne) -> Result<MarketVersion, OrderError> {
+        if let Some(v) = p.market_version {
+            return Ok(v);
+        }
+        if let Some(v) = self.versions.lock().unwrap().get(&p.symbol).copied() {
+            return Ok(v);
+        }
+        let url = format!("{}/book", self.base_url);
+        let resp = self
+            .http
+            .get(url)
+            .query(&[("token_id", p.symbol.as_str())])
+            .send()
+            .await
+            .map_err(|e| OrderError::Network {
+                message: format!("polymarket: market version lookup: {e}"),
+            })?;
+        let status = resp.status();
+        let bytes = resp.bytes().await.map_err(|e| OrderError::Network {
+            message: format!("polymarket: market version lookup: {e}"),
+        })?;
+        if !status.is_success() {
+            return Err(OrderError::ExchangeRejected {
+                code: Some(status.as_u16().to_string()),
+                message: format!(
+                    "polymarket: market version lookup for {}: {}",
+                    p.symbol,
+                    String::from_utf8_lossy(&bytes)
+                ),
+            });
+        }
+        let body: serde_json::Value = serde_json::from_slice(&bytes).map_err(map_internal)?;
+        let v = version_from_book(&body)?;
+        self.versions.lock().unwrap().put(p.symbol.clone(), v);
+        Ok(v)
+    }
+
+    /// `POST /order` for an SDK-signed order, returning as soon as the CLOB
+    /// answers.
+    ///
+    /// The SDK's own `post_order` (0.7.0+) does not return on a match: when
+    /// the response carries trade ids but no settlement hashes it polls
+    /// `/trades` every 250 ms for up to 30 s. That would hold the ack of
+    /// every filled FAK/FOK past the trading engine's 5 s timeout. The only
+    /// thing the wait adds is `transaction_hashes`; `trade_ids`, status and
+    /// matched amounts are in the immediate response, and settlement status
+    /// arrives on the user channel.
+    ///
+    /// Not carried over from the SDK: its retry when the CLOB reports
+    /// `order_version_mismatch` during a server version cutover.
+    async fn post_signed(&self, signed: &SignedOrder) -> Result<PostOrderResponse, OrderError> {
+        let body = serde_json::to_string(signed).map_err(map_internal)?;
+        let headers = self.l2_headers("POST", ORDER_PATH, &body)?;
+        let resp = self
+            .http
+            .post(format!("{}{}", self.base_url, ORDER_PATH))
+            .headers(headers)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| OrderError::Network {
+                message: format!("polymarket: POST {ORDER_PATH}: {e}"),
+            })?;
+        let status = resp.status();
+        let bytes = resp.bytes().await.map_err(|e| OrderError::Network {
+            message: format!("polymarket: POST {ORDER_PATH}: {e}"),
+        })?;
+        if !status.is_success() {
+            return Err(OrderError::ExchangeRejected {
+                code: Some(status.as_u16().to_string()),
+                message: String::from_utf8_lossy(&bytes).into_owned(),
+            });
+        }
+        serde_json::from_slice(&bytes).map_err(|e| OrderError::Internal {
+            message: format!(
+                "polymarket: POST {ORDER_PATH} response: {e}: {}",
+                String::from_utf8_lossy(&bytes)
+            ),
+        })
+    }
+
+    /// CLOB L2 auth headers: HMAC-SHA256 over `{timestamp}{method}{path}{body}`
+    /// keyed with the url-safe-base64-decoded API secret, the same message
+    /// the SDK signs.
+    fn l2_headers(
+        &self,
+        method: &str,
+        path: &str,
+        body: &str,
+    ) -> Result<reqwest::header::HeaderMap, OrderError> {
+        let creds = self.client.credentials();
+        let timestamp = Utc::now().timestamp();
+        let signature = l2_signature(
+            creds.secret().expose_secret(),
+            timestamp,
+            method,
+            path,
+            body,
+        )?;
+        let mut map = reqwest::header::HeaderMap::new();
+        let mut put = |k: &'static str, v: String| -> Result<(), OrderError> {
+            map.insert(k, v.parse().map_err(map_internal)?);
+            Ok(())
+        };
+        put("POLY_ADDRESS", self.client.address().to_checksum(None))?;
+        put("POLY_API_KEY", creds.key().to_string())?;
+        put(
+            "POLY_PASSPHRASE",
+            creds.passphrase().expose_secret().to_string(),
+        )?;
+        put("POLY_SIGNATURE", signature)?;
+        put("POLY_TIMESTAMP", timestamp.to_string())?;
+        Ok(map)
     }
 
     /// Fetch the strike `line` (and optional bounds) for a market by slug
@@ -207,6 +362,35 @@ fn dec(v: f64) -> Result<Decimal, OrderError> {
     Decimal::try_from(v).map_err(|e| OrderError::Internal {
         message: format!("polymarket: bad decimal {v}: {e}"),
     })
+}
+
+/// Signature for the `POLY_SIGNATURE` header. Mirrors the SDK's `auth::hmac`
+/// and `to_message`, including its single-to-double quote replacement in the
+/// body.
+fn l2_signature(
+    secret: &str,
+    timestamp: i64,
+    method: &str,
+    path: &str,
+    body: &str,
+) -> Result<String, OrderError> {
+    let key = URL_SAFE.decode(secret).map_err(map_internal)?;
+    let mut mac = Hmac::<Sha256>::new_from_slice(&key).map_err(map_internal)?;
+    let body = body.replace('\'', "\"");
+    mac.update(format!("{timestamp}{method}{path}{body}").as_bytes());
+    Ok(URL_SAFE.encode(mac.finalize().into_bytes()))
+}
+
+/// Read the market protocol from a CLOB `/book` response.
+fn version_from_book(body: &serde_json::Value) -> Result<MarketVersion, OrderError> {
+    match body.get("version") {
+        None | Some(serde_json::Value::Null) => Ok(MarketVersion::V1),
+        Some(serde_json::Value::String(s)) if s == "v1" => Ok(MarketVersion::V1),
+        Some(serde_json::Value::String(s)) if s == "v2" => Ok(MarketVersion::V2),
+        Some(other) => Err(OrderError::Internal {
+            message: format!("polymarket: unsupported market version {other}"),
+        }),
+    }
 }
 
 fn parse_token_id(s: &str) -> Result<U256, OrderError> {
@@ -324,32 +508,53 @@ fn dec_to_f64(d: Decimal) -> f64 {
 #[async_trait]
 impl RestOrderClient for PolymarketRestClient {
     async fn place(&self, p: &PlaceOne) -> Result<OrderAck, OrderError> {
-        // Canonical SDK flow: `limit_order()` / `market_order()` -> typestate
-        // builder -> `build_sign_and_post(&signer)`. The SDK handles the
-        // EIP-712 v2 domain, struct hash, secp256k1 signing, and JSON envelope.
-        let resp = match p.kind {
-            OrderKind::Limit => self
-                .client
-                .limit_order()
-                .token_id(parse_token_id(&p.symbol)?)
-                .side(to_sdk_side(p.side))
-                .price(dec(p.px)?)
-                .size(dec(p.qty)?)
-                .order_type(to_sdk_order_type(p.tif))
-                .build_sign_and_post(self.signer.as_ref())
-                .await
-                .map_err(map_sdk_err)?,
-            OrderKind::Market => self
-                .client
-                .market_order()
-                .token_id(parse_token_id(&p.symbol)?)
-                .side(to_sdk_side(p.side))
-                .amount(to_market_amount(p.qty, p.side)?)
-                .order_type(to_sdk_market_order_type(p.tif)?)
-                .build_sign_and_post(self.signer.as_ref())
-                .await
-                .map_err(map_sdk_err)?,
+        // The SDK builds and signs: `limit_order()` / `market_order()` ->
+        // typestate builder -> `build()` -> `sign()`. It handles the EIP-712
+        // domain, struct hash, secp256k1 signing, and JSON envelope. The
+        // HTTP post is ours (`post_signed`), not `build_sign_and_post`.
+        //
+        // V2 markets must go through `position_id()`, which selects
+        // ExchangeV3 (domain version "3"); `token_id()` keeps the CTF
+        // exchange (domain version "2"). Both carry the same decimal id.
+        let id = parse_token_id(&p.symbol)?;
+        let v2 = self.market_version(p).await? == MarketVersion::V2;
+        let order = match p.kind {
+            OrderKind::Limit => {
+                let b = self.client.limit_order();
+                let b = if v2 {
+                    b.position_id(id)
+                } else {
+                    b.token_id(id)
+                };
+                b.side(to_sdk_side(p.side))
+                    .price(dec(p.px)?)
+                    .size(dec(p.qty)?)
+                    .order_type(to_sdk_order_type(p.tif))
+                    .build()
+                    .await
+                    .map_err(map_sdk_err)?
+            }
+            OrderKind::Market => {
+                let b = self.client.market_order();
+                let b = if v2 {
+                    b.position_id(id)
+                } else {
+                    b.token_id(id)
+                };
+                b.side(to_sdk_side(p.side))
+                    .amount(to_market_amount(p.qty, p.side)?)
+                    .order_type(to_sdk_market_order_type(p.tif)?)
+                    .build()
+                    .await
+                    .map_err(map_sdk_err)?
+            }
         };
+        let signed = self
+            .client
+            .sign(self.signer.as_ref(), order)
+            .await
+            .map_err(map_sdk_err)?;
+        let resp = self.post_signed(&signed).await?;
 
         Ok(OrderAck {
             client_oid: p.client_oid.clone(),
@@ -468,6 +673,38 @@ impl RestOrderClient for PolymarketRestClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn l2_signature_matches_the_sdk_vector() {
+        // Vector from the SDK's own `auth` tests (`hmac_succeeds`).
+        let sig = l2_signature(
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            1_000_000,
+            "test-sign",
+            "/orders",
+            r#"{"hash":"0x123"}"#,
+        )
+        .unwrap();
+        assert_eq!(sig, "4gJVbox-R6XlDK4nlaicig0_ANVL1qdcahiL8CXfXLM=");
+        // Single quotes in a body are signed as double quotes, as the SDK does.
+        assert_eq!(
+            l2_signature("AAAA", 5, "POST", "/order", "{'a':1}").unwrap(),
+            l2_signature("AAAA", 5, "POST", "/order", "{\"a\":1}").unwrap()
+        );
+    }
+
+    #[test]
+    fn book_version_selects_the_protocol() {
+        use serde_json::json;
+        let v = |b| version_from_book(&b);
+        assert_eq!(v(json!({"version": "v2"})).unwrap(), MarketVersion::V2);
+        assert_eq!(v(json!({"version": "v1"})).unwrap(), MarketVersion::V1);
+        // CTF books carry no `version` key.
+        assert_eq!(v(json!({"bids": []})).unwrap(), MarketVersion::V1);
+        // An unknown protocol must not be signed as either.
+        assert!(v(json!({"version": "v3"})).is_err());
+        assert!(v(json!({"version": 2})).is_err());
+    }
 
     #[test]
     fn limit_tif_mapping() {

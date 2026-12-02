@@ -14,8 +14,6 @@ pub struct ExecutorConfig {
     pub audit_dir: String,
     /// Max entries kept in the Redis audit stream.
     pub audit_stream_cap: usize,
-    /// Polymarket env tag — `"prod"` or `"testnet"`.
-    pub polymarket_env: String,
 }
 
 impl Default for ExecutorConfig {
@@ -25,7 +23,6 @@ impl Default for ExecutorConfig {
             metrics_addr: "127.0.0.1:5558".into(),
             audit_dir: "./data/executor".into(),
             audit_stream_cap: 100_000,
-            polymarket_env: "prod".into(),
         }
     }
 }

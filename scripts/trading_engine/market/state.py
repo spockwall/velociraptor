@@ -35,7 +35,7 @@ from collections import deque
 from typing import Deque, Optional
 
 from .feed import Quote, Snapshot, Trade
-from .gamma import fetch_asset_ids
+from .gamma import fetch_market_ids
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +64,10 @@ class MarketState:
         # rollover; `None` entries are allowed if resolution failed and
         # strategies should NOT trade until present.
         self._asset_ids: dict[str, tuple[Optional[str], Optional[str]]] = {}
+        # asset_id -> Gamma market `version` ("v1"/"v2"). Tells the executor
+        # which Polymarket exchange to sign for; see `market_version()`.
+        # Grows by two entries per rollover, the same as `_asset_ids`.
+        self._market_versions: dict[str, str] = {}
 
     # ── reads (strategy-facing) ──
 
@@ -135,11 +139,24 @@ class MarketState:
         full_slug: str,
         up_asset_id: Optional[str],
         down_asset_id: Optional[str],
+        version: Optional[str] = None,
     ) -> None:
         """Populate the (up, down) entry for a Polymarket full_slug.
         Normally called by `on_rollover`; exposed for tests and any
-        external resolver (e.g. backend pre-seed)."""
+        external resolver (e.g. backend pre-seed). `version` is Gamma's
+        market `version` for both ids, when known."""
         self._asset_ids[full_slug] = (up_asset_id, down_asset_id)
+        if version:
+            for a in (up_asset_id, down_asset_id):
+                if a:
+                    self._market_versions[a] = version
+
+    def market_version(self, asset_id: str) -> Optional[str]:
+        """Gamma market `version` ("v1"/"v2") for a resolved Polymarket
+        asset id, or `None` if this engine did not resolve it. `OrderRouter`
+        sends it with each order so the executor signs for the right
+        exchange without looking the version up itself."""
+        return self._market_versions.get(asset_id)
 
     # ── writes (dispatcher-only) ──
 
@@ -181,7 +198,7 @@ class MarketState:
         self._update_current_full_slug(exchange, base_slug, full_slug)
         if exchange != "polymarket":
             return
-        ids = fetch_asset_ids(full_slug)
+        ids = fetch_market_ids(full_slug)
         if ids is None:
             log.warning(
                 "%s: gamma resolve failed for %s; trading disabled "
@@ -191,8 +208,8 @@ class MarketState:
             )
             self._asset_ids[full_slug] = (None, None)
             return
-        up, down = ids
-        self._asset_ids[full_slug] = (up, down)
+        up, down, version = ids
+        self.set_asset_ids(full_slug, up, down, version)
         log.info(
             "%s: resolved asset_ids for %s: up=%s… down=%s…",
             log_prefix,

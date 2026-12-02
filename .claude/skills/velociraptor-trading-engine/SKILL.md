@@ -367,3 +367,7 @@ python -m scripts.trading_engine \
 - Rolling Polymarket/Kalshi key design + window mechanics — `velociraptor-polymarket`, `velociraptor-kalshi`.
 - Redis keys the engine reads/writes via the executor — `velociraptor-backend-redis`.
 - One-off pyzmq scripts (not the engine) — `velociraptor-python-clients`.
+
+## Polymarket market version
+
+`MarketState` resolves each window through `market.gamma.fetch_market_ids`, which picks the ids by Gamma `version` (`positionIds` for `v2`, `clobTokenIds` for `v1`) and records the version per asset id (`MarketState.market_version(asset_id)`). `app.py` passes that lookup to `OrderRouter(version_lookup=...)`, so every `place_limit` / `place_market` carries `market_version` without the strategy doing anything. A strategy may still pass `market_version=` explicitly; an id the engine did not resolve is sent without the field and the executor looks it up.

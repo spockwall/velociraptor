@@ -115,6 +115,9 @@ class Engine:
                 args.router_endpoint,
                 exchange=strat_cls.order_exchange,
                 event_log=self.event_log,
+                # Polymarket V1/V2 routing: send each order's market
+                # version, resolved from Gamma at rollover.
+                version_lookup=self.market.market_version,
             )
             if self._needs_orders
             else None

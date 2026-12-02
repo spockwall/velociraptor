@@ -4,8 +4,8 @@
 # risk config (no `risk:` wrapper). Hot-reload without a restart:
 # `SET executor:reload_config 1` (or "reload risk" on the Control page).
 #
-# Dev defaults to DISABLED — dev orders go to the Polymarket testnet anyway, so
-# the gate is off. Flip `enabled: true` and uncomment limits below to exercise
+# Dev defaults to DISABLED. Dev orders are NOT sandboxed: Polymarket has no
+# testnet host and Kalshi uses the production API, so dev trades real funds. Flip `enabled: true` and uncomment limits below to exercise
 # the gate during testing. See configs/prod/risk.yaml for the annotated rules.
 
 enabled: false

@@ -71,7 +71,6 @@ async fn main() -> anyhow::Result<()> {
     let audit_dir = exec_cfg.audit_dir.clone();
     let audit_stream_cap = exec_cfg.audit_stream_cap;
     let metrics_addr_str = exec_cfg.metrics_addr.clone();
-    let polymarket_env = exec_cfg.polymarket_env.clone();
     let redis_url = cfg.redis.url.clone();
 
     info!(
@@ -79,7 +78,6 @@ async fn main() -> anyhow::Result<()> {
         credentials = %args.credentials,
         router = %router_endpoint,
         metrics = %metrics_addr_str,
-        polymarket_env = %polymarket_env,
         "executor: effective settings"
     );
 
@@ -92,10 +90,10 @@ async fn main() -> anyhow::Result<()> {
     // ── REST clients ─────────────────────────────────────────────────────
     let mut clients: ClientMap = HashMap::new();
     let poly_creds = PolymarketCredentials::load(&args.credentials);
-    let poly_base = match polymarket_env.as_str() {
-        "testnet" | "preprod" | "amoy" => poly_ep::TESTNET_BASE_URL,
-        _ => poly_ep::BASE_URL,
-    };
+    // Polymarket has one CLOB host. The pre-cutover test host
+    // (`clob-v2.polymarket.com`) was retired and no longer resolves, so
+    // every environment trades against production with real funds.
+    let poly_base = poly_ep::BASE_URL;
     match PolymarketRestClient::new(poly_creds, poly_base).await {
         Ok(c) => {
             clients.insert(

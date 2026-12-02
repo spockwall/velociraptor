@@ -862,6 +862,7 @@ mod tests {
             px: 0.56,
             qty: 10.0,
             tif: Tif::Gtc,
+            market_version: None,
         };
         let req = build_create_req(&p).unwrap();
         let v: serde_json::Value = serde_json::to_value(&req).unwrap();
@@ -887,6 +888,7 @@ mod tests {
             px: 0.0,
             qty: 7.0,
             tif: Tif::Ioc,
+            market_version: None,
         };
         let v: serde_json::Value = serde_json::to_value(&build_create_req(&sell).unwrap()).unwrap();
         // No `type` field — a "market" order is an aggressive limit on the wire.

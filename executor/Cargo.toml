@@ -31,7 +31,7 @@ logging = { workspace = true }
 protocol = { workspace = true }
 redis-client = { workspace = true }
 lru = { workspace = true }
-polymarket_client_sdk_v2 = { version = "0.6.0-canary.1", features = ["clob", "gamma"] }
+polymarket_client_sdk_v2 = { version = "0.9.1", features = ["clob", "gamma"] }
 prometheus = { workspace = true }
 redis = { workspace = true }
 reqwest = { workspace = true }
@@ -41,6 +41,12 @@ rmp-serde = { workspace = true }
 # (the signing itself lives in `credentials::kalshi`).
 rsa = { workspace = true }
 secrecy = { workspace = true }
+# L2 request signing for the direct `POST /order` in `rest/polymarket.rs`.
+# Pinned to the versions the Polymarket SDK itself uses (`hmac` 0.12 needs
+# `sha2` 0.10; the workspace `sha2` is 0.11).
+base64 = { workspace = true }
+hmac = "0.12"
+sha2 = "0.10"
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 serde_yaml = { workspace = true }

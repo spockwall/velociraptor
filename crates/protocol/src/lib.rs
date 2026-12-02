@@ -25,8 +25,8 @@ use serde::{Deserialize, Serialize};
 pub use control::ControlMessage;
 pub use events::UserEvent;
 pub use orders::{
-    FillInfo, HeartbeatAck, OrderAck, OrderAction, OrderError, OrderKind, OrderRequest,
-    OrderResponse, OrderResult, OrderStatus, PlaceOne, Side, Tif,
+    FillInfo, HeartbeatAck, MarketVersion, OrderAck, OrderAction, OrderError, OrderKind,
+    OrderRequest, OrderResponse, OrderResult, OrderStatus, PlaceOne, Side, Tif,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -53,7 +53,6 @@ impl ExchangeName {
             ExchangeName::Kalshi => "kalshi",
         }
     }
-
 }
 
 impl fmt::Display for ExchangeName {

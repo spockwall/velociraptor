@@ -278,6 +278,7 @@ mod tests {
                 px: 0.5,
                 qty: 1.0,
                 tif: Tif::Gtc,
+                market_version: None,
             }),
         }
     }

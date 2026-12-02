@@ -128,6 +128,8 @@ class PlaceOne(BaseModel):
     px: float
     qty: float
     tif: Literal["GTC", "IOC", "FOK", "GTD"]
+    # Polymarket only: Gamma `version`. Omit to let the executor look it up.
+    market_version: Literal["v1", "v2"] | None = None
 
 class PlaceAction(PlaceOne):
     action: Literal["place"] = "place"

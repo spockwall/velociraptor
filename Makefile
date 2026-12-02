@@ -11,7 +11,7 @@ help:
 	@echo ""
 	@echo "Environment is selected with LABEL=<env> (NOT a --flag):"
 	@echo "    make up LABEL=prod      production  (live CLOB, risk gate ON,  /data)"
-	@echo "    make up LABEL=dev       dev         (testnet,   risk gate OFF, ./data)"
+	@echo "    make up LABEL=dev       dev         (live CLOB, risk gate OFF, ./data)"
 	@echo "    make up                 same as LABEL=dev  ← default mode is 'dev'"
 	@echo ""
 	@echo "    Current default: LABEL=$(LABEL)  DATA_DIR=$(DATA_DIR)"

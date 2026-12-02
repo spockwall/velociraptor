@@ -35,6 +35,18 @@ pub enum OrderStatus {
     Expired,
 }
 
+/// Polymarket market protocol, as reported by Gamma's `version` field.
+///
+/// `V1` markets trade CTF tokens (`clobTokenIds`, EIP-712 domain version
+/// `"2"`); `V2` markets trade positions (`positionIds`, ExchangeV3, domain
+/// version `"3"`). The two need different signatures for the same request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MarketVersion {
+    V1,
+    V2,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlaceOne {
     pub client_oid: String,
@@ -44,6 +56,10 @@ pub struct PlaceOne {
     pub px: f64,
     pub qty: f64,
     pub tif: Tif,
+    /// Polymarket only. `None` makes the executor look the version up from
+    /// the CLOB order book (cached per symbol). Ignored by other exchanges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub market_version: Option<MarketVersion>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -193,6 +209,7 @@ mod tests {
                 px: 0.42,
                 qty: 100.0,
                 tif: Tif::Gtc,
+                market_version: None,
             }),
         };
         roundtrip(&req);
@@ -250,5 +267,33 @@ mod tests {
             }),
         };
         roundtrip(&batch);
+    }
+}
+
+#[cfg(test)]
+mod market_version_tests {
+    use super::*;
+
+    #[test]
+    fn place_without_market_version_still_decodes() {
+        // Payload from a client that predates the field.
+        let json = r#"{"client_oid":"c","symbol":"1","side":"buy","kind":"limit","px":0.5,"qty":5.0,"tif":"GTC"}"#;
+        let p: PlaceOne = serde_json::from_str(json).unwrap();
+        assert_eq!(p.market_version, None);
+        // And `None` is not written back, so old readers see the old shape.
+        assert!(
+            !serde_json::to_string(&p)
+                .unwrap()
+                .contains("market_version")
+        );
+    }
+
+    #[test]
+    fn market_version_uses_gamma_spelling() {
+        let json = r#"{"client_oid":"c","symbol":"1","side":"buy","kind":"limit","px":0.5,"qty":5.0,"tif":"GTC","market_version":"v2"}"#;
+        let p: PlaceOne = serde_json::from_str(json).unwrap();
+        assert_eq!(p.market_version, Some(MarketVersion::V2));
+        let bytes = rmp_serde::to_vec_named(&p).unwrap();
+        assert_eq!(rmp_serde::from_slice::<PlaceOne>(&bytes).unwrap(), p);
     }
 }

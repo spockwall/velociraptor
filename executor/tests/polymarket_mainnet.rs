@@ -154,6 +154,7 @@ async fn place_order() {
         px,
         qty,
         tif: Tif::Gtc,
+        market_version: None,
     };
 
     eprintln!("place: {order:?}");
@@ -185,6 +186,7 @@ async fn place_batch_orders() {
             px: 0.1,
             qty: 5.0,
             tif: Tif::Gtc,
+            market_version: None,
         },
         PlaceOne {
             client_oid: format!("polymarket_mainnet-batch-b-{now_ms}"),
@@ -194,6 +196,7 @@ async fn place_batch_orders() {
             px: 0.2,
             qty: 5.0,
             tif: Tif::Gtc,
+            market_version: None,
         },
     ];
 
@@ -249,6 +252,7 @@ async fn place_market_order() {
         px: 0.0, // ignored for market orders
         qty,
         tif: Tif::Fok,
+        market_version: None,
     };
 
     eprintln!("place_market: {order:?}");
@@ -361,6 +365,7 @@ async fn sell_all_positions() {
             px: 0.0, // ignored for market orders
             qty: qty_shares,
             tif: Tif::Fok,
+            market_version: None,
         };
 
         eprintln!(

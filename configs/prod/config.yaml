@@ -103,7 +103,6 @@ executor:
   metrics_addr: "0.0.0.0:5558"
   audit_dir: "/app/data/executor"
   audit_stream_cap: 100000
-  polymarket_env: "prod"
 
 # Pre-trade risk gate now lives in the sibling configs/prod/risk.yaml (loaded
 # by the executor; hot-reloadable via `SET executor:reload_config 1`).

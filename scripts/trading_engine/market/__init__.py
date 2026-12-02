@@ -14,7 +14,12 @@ Window discovery lives in `utils/windows.py`; the window dataclasses
 """
 
 from .feed import MarketFeed, Quote, Snapshot, Trade
-from .gamma import current_full_slug, fetch_asset_ids, interval_secs_from_base_slug
+from .gamma import (
+    current_full_slug,
+    fetch_asset_ids,
+    fetch_market_ids,
+    interval_secs_from_base_slug,
+)
 from .state import MarketState
 
 __all__ = [
@@ -25,5 +30,6 @@ __all__ = [
     "Trade",
     "current_full_slug",
     "fetch_asset_ids",
+    "fetch_market_ids",
     "interval_secs_from_base_slug",
 ]
