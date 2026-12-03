@@ -25,7 +25,6 @@ target
 .vscode/
 
 credentials/*
-!credentials/example.yaml
 # Re-include the per-env dirs so the example templates inside them can be tracked,
 # then re-ignore everything else within those dirs (real keys stay ignored).
 !credentials/dev/

@@ -30,7 +30,7 @@ mod tests {
             .unwrap()
             .parent()
             .unwrap()
-            .join("credentials/example.yaml")
+            .join("credentials/dev/example.yaml")
     }
 
     #[test]
