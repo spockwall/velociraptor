@@ -309,8 +309,12 @@ impl PolymarketRestClient {
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 /// Parse `signature_type` from credentials. Accepts `eoa`, `proxy`,
-/// `gnosis_safe` (case-insensitive). Returns `Ok(None)` when unset to mean
-/// "let the SDK pick its default (Eoa)".
+/// `gnosis_safe`, `deposit_wallet` (case-insensitive). Returns `Ok(None)`
+/// when unset to mean "let the SDK pick its default (Eoa)".
+///
+/// `deposit_wallet` is Polymarket's default smart wallet for accounts
+/// created since 2026-05-04; its orders carry an EIP-1271 signature
+/// (`SignatureType::Poly1271`, wire value 3).
 fn parse_signature_type(s: Option<&str>) -> anyhow::Result<Option<SignatureType>> {
     match s.map(str::trim).filter(|s| !s.is_empty()) {
         None => Ok(None),
@@ -318,8 +322,12 @@ fn parse_signature_type(s: Option<&str>) -> anyhow::Result<Option<SignatureType>
             "eoa" => Ok(Some(SignatureType::Eoa)),
             "proxy" | "poly_proxy" | "polyproxy" => Ok(Some(SignatureType::Proxy)),
             "gnosis_safe" | "gnosissafe" | "safe" => Ok(Some(SignatureType::GnosisSafe)),
+            "deposit_wallet" | "depositwallet" | "poly1271" | "poly_1271" => {
+                Ok(Some(SignatureType::Poly1271))
+            }
             other => Err(anyhow::anyhow!(
-                "polymarket: unknown signature_type {other:?} (expected eoa|proxy|gnosis_safe)"
+                "polymarket: unknown signature_type {other:?} \
+                 (expected eoa|proxy|gnosis_safe|deposit_wallet)"
             )),
         },
     }
@@ -330,6 +338,10 @@ fn parse_signature_type(s: Option<&str>) -> anyhow::Result<Option<SignatureType>
 ///   2. For Proxy/GnosisSafe sig types, derive deterministically from the
 ///      signer's EOA via the SDK helpers.
 ///   3. Otherwise `None` (raw EOA flow — SDK uses signer.address() as maker).
+///
+/// A Deposit Wallet address cannot be derived here (it depends on the
+/// factory and beacon in use when the wallet was deployed), so `funder` is
+/// mandatory for `deposit_wallet`.
 fn resolve_funder(
     creds: &PolymarketCredentials,
     signer: &PrivKeySigner,
@@ -344,6 +356,10 @@ fn resolve_funder(
     match sig_type {
         Some(SignatureType::Proxy) => Ok(derive_proxy_wallet(eoa, POLYGON)),
         Some(SignatureType::GnosisSafe) => Ok(derive_safe_wallet(eoa, POLYGON)),
+        Some(SignatureType::Poly1271) => Err(anyhow::anyhow!(
+            "polymarket: signature_type deposit_wallet requires `funder` \
+             (the deposit wallet address) in the credentials file"
+        )),
         _ => Ok(None),
     }
 }
@@ -673,6 +689,52 @@ impl RestOrderClient for PolymarketRestClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn creds(yaml: &str) -> PolymarketCredentials {
+        serde_json::from_str(yaml).unwrap()
+    }
+
+    fn test_signer() -> PrivKeySigner {
+        LocalSigner::from_str("0x0000000000000000000000000000000000000000000000000000000000000001")
+            .unwrap()
+    }
+
+    #[test]
+    fn deposit_wallet_is_a_known_signature_type() {
+        for name in ["deposit_wallet", "Deposit_Wallet", "poly1271", "POLY_1271"] {
+            assert!(matches!(
+                parse_signature_type(Some(name)).unwrap(),
+                Some(SignatureType::Poly1271)
+            ));
+        }
+        assert!(matches!(
+            parse_signature_type(Some("gnosis_safe")).unwrap(),
+            Some(SignatureType::GnosisSafe)
+        ));
+        assert!(parse_signature_type(None).unwrap().is_none());
+        assert!(parse_signature_type(Some("nope")).is_err());
+    }
+
+    #[test]
+    fn deposit_wallet_requires_an_explicit_funder() {
+        let signer = test_signer();
+        let none = creds(r#"{}"#);
+        let err = resolve_funder(&none, &signer, Some(SignatureType::Poly1271)).unwrap_err();
+        assert!(err.to_string().contains("requires `funder`"), "{err}");
+
+        let with = creds(r#"{"funder":"0x9cF7A224d510680a92a192E927Af850e0d43EBD8"}"#);
+        let f = resolve_funder(&with, &signer, Some(SignatureType::Poly1271)).unwrap();
+        assert_eq!(
+            f,
+            Some(Address::from_str("0x9cF7A224d510680a92a192E927Af850e0d43EBD8").unwrap())
+        );
+        // Safe and proxy addresses are still derived when `funder` is absent.
+        assert!(
+            resolve_funder(&none, &signer, Some(SignatureType::GnosisSafe))
+                .unwrap()
+                .is_some()
+        );
+    }
 
     #[test]
     fn l2_signature_matches_the_sdk_vector() {
