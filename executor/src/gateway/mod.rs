@@ -57,7 +57,12 @@ impl Gateway {
             let ctx = zmq::Context::new();
             let sock = ctx.socket(zmq::ROUTER).expect("ROUTER socket");
             sock.bind(&bind).expect("bind ROUTER");
-            sock.set_rcvtimeo(50).ok();
+            // This thread alternates between sending queued responses and
+            // waiting for a request, so the receive timeout is the longest a
+            // finished response can sit unsent. It was 50 ms, which added up
+            // to 50 ms to every reply; 1 ms keeps that negligible at the
+            // cost of ~1000 cheap wake-ups per second on this thread.
+            sock.set_rcvtimeo(1).ok();
             info!("zmq_gateway: ROUTER bound on {bind}");
             loop {
                 if shutdown_for_router.is_draining()
