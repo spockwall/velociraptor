@@ -50,6 +50,10 @@ use polymarket_client_sdk_v2::{derive_proxy_wallet, derive_safe_wallet};
 use super::{RestOrderClient, TargetPrice};
 use crate::error::map_internal;
 
+/// How often `spawn_keep_warm` touches each connection. Short enough to stay
+/// inside typical server and load-balancer idle timeouts (60 s and up).
+const KEEP_WARM_INTERVAL: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// CLOB order-placement path.
 const ORDER_PATH: &str = "/order";
 
@@ -131,16 +135,24 @@ impl PolymarketRestClient {
             }
             None => authenticate(&base_url, &signer, sig_type, funder, None).await?,
         };
+        let client = Arc::new(client);
 
+        // `pool_idle_timeout(None)`: never drop the pooled connection on our
+        // side; `spawn_keep_warm` stops the server dropping it on theirs.
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
+            .pool_idle_timeout(None)
+            .tcp_keepalive(std::time::Duration::from_secs(30))
             .build()?;
+        let base_url = base_url.trim_end_matches('/').to_string();
+
+        spawn_keep_warm(http.clone(), base_url.clone(), Arc::downgrade(&client));
 
         Ok(Self {
-            client: Arc::new(client),
+            client,
             signer: Arc::new(signer),
             http,
-            base_url: base_url.trim_end_matches('/').to_string(),
+            base_url,
             versions: Mutex::new(LruCache::new(VERSION_CACHE_CAP)),
         })
     }
@@ -414,6 +426,41 @@ async fn authenticate(
     auth.authenticate()
         .await
         .map_err(|e| anyhow::anyhow!("polymarket sdk authenticate: {e}"))
+}
+
+/// Keep both HTTP connection pools to the CLOB open.
+///
+/// Orders are posted on `http` and everything else (cancels, lookups) goes
+/// through the SDK's own client. Either connection is closed by the server
+/// after an idle spell, and the next request then pays a TCP + TLS
+/// handshake. A cheap unauthenticated GET on each, well inside the idle
+/// window, keeps them established.
+///
+/// The task ends when the SDK client is dropped.
+fn spawn_keep_warm(
+    http: reqwest::Client,
+    base_url: String,
+    client: std::sync::Weak<Client<Authenticated<Normal>>>,
+) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(KEEP_WARM_INTERVAL);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            let Some(client) = client.upgrade() else {
+                return;
+            };
+            // Failures are expected now and then (network blips) and only
+            // cost a handshake on the next order, so they are not logged
+            // above debug.
+            if let Err(e) = http.get(format!("{base_url}/time")).send().await {
+                tracing::debug!("polymarket keep-warm (order pool): {e}");
+            }
+            if let Err(e) = client.server_time().await {
+                tracing::debug!("polymarket keep-warm (sdk pool): {e}");
+            }
+        }
+    });
 }
 
 fn map_sdk_err(e: impl std::fmt::Display) -> OrderError {
