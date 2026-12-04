@@ -119,6 +119,7 @@ mod tests {
                 qty,
                 tif: Tif::Gtc,
                 market_version: None,
+                tick_size: None,
             }),
         }
     }

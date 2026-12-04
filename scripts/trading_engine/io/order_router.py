@@ -123,6 +123,9 @@ class OrderRouter:
         # Polymarket only: Gamma `version` ("v1"/"v2"). None lets the
         # executor look it up.
         market_version: Optional[str] = None,
+        # Polymarket only: the market's minimum tick size. Saves the
+        # executor a `/tick-size` round trip on the first order per token.
+        tick_size: Optional[float] = None,
     ) -> dict:
         """Place a GTC limit. Returns the inner OrderAck dict on success.
         Raises RuntimeError on Err.
@@ -150,6 +153,7 @@ class OrderRouter:
             kind="limit",
             tif=tif,
             market_version=self._market_version(symbol, market_version),
+            tick_size=tick_size,
         )
         resp = self._cli.send(req)
         latency_ms = resp.get("_meta", {}).get("latency_ms")
@@ -201,6 +205,8 @@ class OrderRouter:
         # Polymarket only: Gamma `version` ("v1"/"v2"). None lets the
         # executor look it up.
         market_version: Optional[str] = None,
+        # Polymarket only: the market's minimum tick size (see place_limit).
+        tick_size: Optional[float] = None,
     ) -> dict:
         """Place a market order. Returns the inner OrderAck dict on success;
         raises `RuntimeError` on Err. On the Polymarket path the ack's
@@ -239,6 +245,7 @@ class OrderRouter:
             kind="market",
             tif=tif_u,
             market_version=self._market_version(symbol, market_version),
+            tick_size=tick_size,
         )
         resp = self._cli.send(req)
         latency_ms = resp.get("_meta", {}).get("latency_ms")

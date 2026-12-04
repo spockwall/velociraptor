@@ -60,6 +60,14 @@ pub struct PlaceOne {
     /// the CLOB order book (cached per symbol). Ignored by other exchanges.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub market_version: Option<MarketVersion>,
+    /// Polymarket only. The market's minimum tick size (Gamma
+    /// `orderPriceMinTickSize`, e.g. `0.01`). When given, the executor
+    /// seeds the SDK's tick-size cache and skips the `GET /tick-size` round
+    /// trip that the first order on every token otherwise pays. The caller
+    /// owns its freshness: the value is kept for the token until a later
+    /// order carries another, and a stale one gets off-tick prices rejected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick_size: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -210,6 +218,7 @@ mod tests {
                 qty: 100.0,
                 tif: Tif::Gtc,
                 market_version: None,
+                tick_size: None,
             }),
         };
         roundtrip(&req);

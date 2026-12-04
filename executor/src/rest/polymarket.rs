@@ -41,7 +41,7 @@ use polymarket_client_sdk_v2::clob::types::request::{CancelMarketOrderRequest, O
 use polymarket_client_sdk_v2::clob::types::response::PostOrderResponse;
 use polymarket_client_sdk_v2::clob::types::SignedOrder;
 use polymarket_client_sdk_v2::clob::types::{
-    Amount, OrderStatusType, OrderType, Side as SdkSide, SignatureType,
+    Amount, OrderStatusType, OrderType, Side as SdkSide, SignatureType, TickSize,
 };
 use polymarket_client_sdk_v2::clob::{Client, Config};
 use polymarket_client_sdk_v2::types::{Address, Decimal, U256};
@@ -463,6 +463,22 @@ fn spawn_keep_warm(
     });
 }
 
+/// Seed the SDK's tick-size cache from a caller-supplied value, so the order
+/// build does not fetch `/tick-size`. An unrecognised value is ignored and
+/// the SDK falls back to fetching.
+fn seed_tick_size(client: &Client<Authenticated<Normal>>, id: U256, tick_size: Option<f64>) {
+    if let Some(ts) = tick_size.and_then(parse_tick_size) {
+        client.set_tick_size(id, ts);
+    }
+}
+
+/// Map a tick size as sent on the wire (`0.01`) to the SDK's enum. `None`
+/// for anything that is not one of Polymarket's tick sizes.
+fn parse_tick_size(tick_size: f64) -> Option<TickSize> {
+    let d = Decimal::from_str(&tick_size.to_string()).ok()?;
+    TickSize::try_from(d.normalize()).ok()
+}
+
 fn map_sdk_err(e: impl std::fmt::Display) -> OrderError {
     // The SDK's error type is opaque enough that "ExchangeRejected" is the
     // most truthful default. If we need finer granularity later we can match
@@ -669,6 +685,7 @@ impl RestOrderClient for PolymarketRestClient {
         // exchange (domain version "2"). Both carry the same decimal id.
         let id = parse_token_id(&p.symbol)?;
         let v2 = self.market_version(p).await? == MarketVersion::V2;
+        seed_tick_size(&self.client, id, p.tick_size);
         let order = match p.kind {
             OrderKind::Limit => {
                 let b = self.client.limit_order();
@@ -849,6 +866,7 @@ mod tests {
             qty,
             tif,
             market_version: None,
+            tick_size: None,
         }
     }
 
@@ -940,6 +958,18 @@ mod tests {
                 "{partial} must fall back to deriving"
             );
         }
+    }
+
+    #[test]
+    fn tick_size_maps_wire_values_to_the_sdk_enum() {
+        assert_eq!(parse_tick_size(0.01), Some(TickSize::Hundredth));
+        assert_eq!(parse_tick_size(0.1), Some(TickSize::Tenth));
+        assert_eq!(parse_tick_size(0.001), Some(TickSize::Thousandth));
+        assert_eq!(parse_tick_size(0.0001), Some(TickSize::TenThousandth));
+        // Not a Polymarket tick size: ignored, the SDK fetches it instead.
+        assert_eq!(parse_tick_size(0.02), None);
+        assert_eq!(parse_tick_size(0.0), None);
+        assert_eq!(parse_tick_size(f64::NAN), None);
     }
 
     #[test]

@@ -185,6 +185,7 @@ async fn place_round_trip() {
             qty: 1.0,
             tif: Tif::Gtc,
             market_version: None,
+            tick_size: None,
         }),
     };
     let payload = rmp_serde::to_vec_named(&req).unwrap();

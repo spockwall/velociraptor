@@ -154,7 +154,7 @@ action   : OrderAction   # tagged by "action" field
 
 | `action` | Extra fields |
 |---|---|
-| `place` | `client_oid`, `symbol`, `side`, `kind`(`limit`\|`market`), `px`, `qty`, `tif`(`GTC`\|`IOC`\|`FOK`\|`GTD`), optional `market_version`(`v1`\|`v2`) |
+| `place` | `client_oid`, `symbol`, `side`, `kind`(`limit`\|`market`), `px`, `qty`, `tif`(`GTC`\|`IOC`\|`FOK`\|`GTD`), optional `market_version`(`v1`\|`v2`), optional `tick_size` |
 | `place_batch` | `orders: [PlaceOne]` |
 | `update` | `client_oid`, `exchange_oid`, `new_px?`, `new_qty?` |
 | `cancel` | `exchange_oid` |
@@ -162,7 +162,9 @@ action   : OrderAction   # tagged by "action" field
 | `cancel_market` | `symbol` |
 | `heartbeat` | — (returns a static `heartbeat_ok`; no dead-man timer behind it) |
 
-`PlaceOne = { client_oid, symbol, side, kind, px, qty, tif, market_version? }`
+`PlaceOne = { client_oid, symbol, side, kind, px, qty, tif, market_version?, tick_size? }`
+
+`tick_size` is Polymarket-only: the market's minimum tick size as a number (Gamma `orderPriceMinTickSize`, one of `0.1`, `0.01`, `0.005`, `0.0025`, `0.001`, `0.0001`). When present the executor skips the `/tick-size` lookup on the first order for a token. The executor keeps the value for that token until a later order carries a different one, so the caller must keep it current (it changes when the price nears 0.04 or 0.96). A value finer than the market's lets off-tick prices through to the exchange, which rejects them (`price … breaks minimum tick size rule`); a coarser value makes the executor reject finer prices without sending. A number that is not a Polymarket tick size is ignored.
 
 `market_version` is Polymarket-only and mirrors Gamma's `version`. `v2` markets (Protocol V2: all new crypto markets since 2026-12-01) are signed for ExchangeV3 with EIP-712 domain version `"3"`; `v1` markets keep the CTF exchange and domain version `"2"`. The same decimal id goes in `symbol` either way. When the field is omitted the executor reads the version from the CLOB order book (`GET /book`, whose `version` is `"v2"` or absent) and caches it per symbol, so only the first order on a symbol pays the extra round trip. A failed or unrecognised lookup rejects the order.
 

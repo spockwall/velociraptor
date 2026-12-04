@@ -134,6 +134,7 @@ async fn place_order() {
         qty,
         tif: Tif::Gtc,
         market_version: None,
+        tick_size: None,
     };
 
     eprintln!("place: {order:?}");
@@ -174,6 +175,7 @@ async fn place_market_order() {
         qty,
         tif: Tif::Ioc,
         market_version: None,
+        tick_size: None,
     };
 
     eprintln!("place_market: {order:?}");
@@ -208,6 +210,7 @@ async fn place_batch_orders() {
             qty: 5.0,
             tif: Tif::Gtc,
             market_version: None,
+            tick_size: None,
         },
         PlaceOne {
             client_oid: format!("kalshi-mainnet-batch-b-{now_ms}"),
@@ -218,6 +221,7 @@ async fn place_batch_orders() {
             qty: 5.0,
             tif: Tif::Gtc,
             market_version: None,
+            tick_size: None,
         },
     ];
 
@@ -262,6 +266,7 @@ async fn update_order() {
         qty: 10.0,
         tif: Tif::Gtc,
         market_version: None,
+        tick_size: None,
     };
     let ack = client.place(&order).await.expect("place should succeed");
     eprintln!("place: oid={} status={:?}", ack.exchange_oid, ack.status);

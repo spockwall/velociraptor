@@ -61,6 +61,7 @@ def place(
     kind: str = "limit",
     tif: str = "GTC",
     market_version: Optional[str] = None,
+    tick_size: Optional[float] = None,
 ) -> dict[str, Any]:
     """Build a `place` request.
 
@@ -68,6 +69,11 @@ def place(
     (`"v1"` or `"v2"`). When omitted the executor looks it up from the CLOB
     order book, which costs one extra round trip the first time it sees a
     symbol.
+
+    `tick_size` is Polymarket-only: the market's minimum tick size (Gamma
+    `orderPriceMinTickSize`, e.g. `0.01`). When given, the executor skips
+    the `/tick-size` round trip on the first order for a token. The caller
+    must keep it current: a stale value gets the order rejected.
     """
     action: dict[str, Any] = {
         "action": "place",
@@ -81,6 +87,8 @@ def place(
     }
     if market_version is not None:
         action["market_version"] = market_version
+    if tick_size is not None:
+        action["tick_size"] = tick_size
     return {
         "req_id": _next_req_id(),
         "exchange": exchange,
