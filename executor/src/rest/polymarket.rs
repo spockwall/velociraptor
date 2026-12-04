@@ -200,10 +200,12 @@ impl PolymarketRestClient {
     /// The SDK's own `post_order` (0.7.0+) does not return on a match: when
     /// the response carries trade ids but no settlement hashes it polls
     /// `/trades` every 250 ms for up to 30 s. That would hold the ack of
-    /// every filled FAK/FOK past the trading engine's 5 s timeout. The only
-    /// thing the wait adds is `transaction_hashes`; `trade_ids`, status and
-    /// matched amounts are in the immediate response, and settlement status
-    /// arrives on the user channel.
+    /// every filled FAK/FOK past the trading engine's 5 s timeout. The wait
+    /// only completes `transaction_hashes`. Status and matched amounts are
+    /// always in the immediate response; `transaction_hashes` and
+    /// `trade_ids` are best-effort there and either may be empty (a live
+    /// fill returned one hash and no trade id). Settlement status arrives
+    /// on the user channel.
     ///
     /// Not carried over from the SDK: its retry when the CLOB reports
     /// `order_version_mismatch` during a server version cutover.
@@ -542,6 +544,42 @@ fn map_status(s: &OrderStatusType) -> OrderStatus {
     }
 }
 
+/// Status of an order just posted.
+///
+/// The CLOB answers `matched` for any synchronous match, whether or not the
+/// order was consumed, so the matched amounts decide between `Filled` and
+/// `PartiallyFilled`. `making` is what the order gave and `taking` what it
+/// received: collateral and shares for a BUY, shares and collateral for a
+/// SELL.
+///
+/// What counts as complete follows the CLOB's own target: shares for a SELL
+/// and for a resting BUY, collateral for an immediate (FAK/FOK or market)
+/// BUY. An immediate limit BUY is a budget of `px * qty`; when it matches
+/// below `px` it buys more than `qty` shares, which is also complete.
+///
+/// `PartiallyFilled` on an IOC order means the remainder was cancelled, not
+/// that it rests.
+fn ack_status(p: &PlaceOne, status: &OrderStatusType, making: f64, taking: f64) -> OrderStatus {
+    if !matches!(status, OrderStatusType::Matched) {
+        return map_status(status);
+    }
+    // Amounts are 6-decimal fixed point on the wire.
+    let reached = |got: f64, target: f64| got + 1e-6 >= target;
+    let complete = match (p.side, p.kind) {
+        (Side::Sell, _) => reached(making, p.qty),
+        (Side::Buy, OrderKind::Market) => reached(making, p.qty),
+        (Side::Buy, OrderKind::Limit) => {
+            reached(taking, p.qty)
+                || (matches!(p.tif, Tif::Ioc | Tif::Fok) && reached(making, p.px * p.qty))
+        }
+    };
+    if complete {
+        OrderStatus::Filled
+    } else {
+        OrderStatus::PartiallyFilled
+    }
+}
+
 fn now_ns() -> i64 {
     Utc::now().timestamp_nanos_opt().unwrap_or(0)
 }
@@ -625,7 +663,12 @@ impl RestOrderClient for PolymarketRestClient {
         Ok(OrderAck {
             client_oid: p.client_oid.clone(),
             exchange_oid: resp.order_id.clone(),
-            status: map_status(&resp.status),
+            status: ack_status(
+                p,
+                &resp.status,
+                dec_to_f64(resp.making_amount),
+                dec_to_f64(resp.taking_amount),
+            ),
             ex_timestamp: 0,
             recv_timestamp: now_ns(),
             fill: Some(fill_info(&resp)),
@@ -747,6 +790,50 @@ mod tests {
     fn test_signer() -> PrivKeySigner {
         LocalSigner::from_str("0x0000000000000000000000000000000000000000000000000000000000000001")
             .unwrap()
+    }
+
+    fn order(side: Side, kind: OrderKind, px: f64, qty: f64, tif: Tif) -> PlaceOne {
+        PlaceOne {
+            client_oid: "t".into(),
+            symbol: "1".into(),
+            side,
+            kind,
+            px,
+            qty,
+            tif,
+            market_version: None,
+        }
+    }
+
+    #[test]
+    fn matched_ack_is_filled_only_when_the_target_is_reached() {
+        use OrderStatus::{Filled, New, PartiallyFilled};
+        let m = OrderStatusType::Matched;
+
+        // The live case: FAK BUY 5 @ 0.35 matched at 0.25 spends the whole
+        // 1.75 budget and receives 7 shares.
+        let fak = order(Side::Buy, OrderKind::Limit, 0.35, 5.0, Tif::Ioc);
+        assert_eq!(ack_status(&fak, &m, 1.75, 7.0), Filled);
+        // Only 2 shares were on offer inside the limit.
+        assert_eq!(ack_status(&fak, &m, 0.5, 2.0), PartiallyFilled);
+        // Share target reached without spending the whole budget.
+        assert_eq!(ack_status(&fak, &m, 1.5, 5.0), Filled);
+
+        // A resting BUY targets shares, so spending px * qty is not the test.
+        let gtc = order(Side::Buy, OrderKind::Limit, 0.35, 5.0, Tif::Gtc);
+        assert_eq!(ack_status(&gtc, &m, 0.75, 3.0), PartiallyFilled);
+        assert_eq!(ack_status(&gtc, &m, 1.25, 5.0), Filled);
+
+        // SELL gives shares; market BUY gives collateral (`qty` is USDC).
+        let sell = order(Side::Sell, OrderKind::Limit, 0.30, 5.0, Tif::Ioc);
+        assert_eq!(ack_status(&sell, &m, 5.0, 1.6), Filled);
+        assert_eq!(ack_status(&sell, &m, 3.0, 0.96), PartiallyFilled);
+        let mkt = order(Side::Buy, OrderKind::Market, 0.0, 2.0, Tif::Ioc);
+        assert_eq!(ack_status(&mkt, &m, 2.0, 7.4), Filled);
+        assert_eq!(ack_status(&mkt, &m, 1.2, 4.0), PartiallyFilled);
+
+        // Anything other than `matched` keeps the plain mapping.
+        assert_eq!(ack_status(&gtc, &OrderStatusType::Live, 0.0, 0.0), New);
     }
 
     #[test]

@@ -36,7 +36,10 @@ class FillInfo:
 
     For a Polymarket market order, `making_amount` / `taking_amount` are the
     amounts matched synchronously when the order was posted (status
-    `matched`); `transaction_hashes` are the on-chain settlement txs.
+    `matched`). `making_amount` is what the order gave and `taking_amount`
+    what it received: collateral and shares for a BUY, shares and collateral
+    for a SELL. `transaction_hashes` (on-chain settlement txs) and
+    `trade_ids` are best-effort and either may be empty on a fill.
     """
 
     making_amount: float = 0.0

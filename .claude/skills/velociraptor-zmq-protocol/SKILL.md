@@ -171,6 +171,13 @@ cancelled) / Kalshi `immediate_or_cancel`; `FOK` is all-or-nothing on both.
 Polymarket market orders accept only `IOC`/`FOK`. Full table in
 `velociraptor-executor`.
 
+`qty` on Polymarket is shares, with two exceptions on the BUY side. A market
+BUY takes `qty` as USDC to spend. A limit BUY with `IOC`/`FOK` is treated by
+the CLOB as a budget of `px * qty`: matched below `px` it buys more than `qty`
+shares (BUY 5 @ ≤ 0.35 matched at 0.25 bought 7). Read the shares actually
+bought from `fill.taking_amount`. In the ack, `partially_filled` on an `IOC`
+order means the remainder was cancelled.
+
 **`OrderResponse`:**
 ```
 req_id : u64

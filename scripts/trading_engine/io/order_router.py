@@ -131,7 +131,13 @@ class OrderRouter:
         path (the venue's `PostOrderResponse`): matched maker/taker amounts,
         settlement tx hashes, trade ids. Parse it with
         `typings.orders.OrderAck.from_wire(ack)` or
-        `FillInfo.from_wire(ack.get("fill"))`."""
+        `FillInfo.from_wire(ack.get("fill"))`.
+
+        Polymarket BUY with `tif` IOC/FOK: the venue treats `px * qty` as
+        USDC to spend, not `qty` as a share count. Matched below `px` it
+        buys more than `qty` shares; `fill.taking_amount` has the actual
+        number. Set `px` at the price you expect to pay to keep the two
+        close."""
         if client_oid is None:
             client_oid = f"te-{int(time.time() * 1000)}-{symbol[:6]}"
         req = _place_req(
