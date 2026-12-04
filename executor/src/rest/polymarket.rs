@@ -29,7 +29,7 @@ use async_trait::async_trait;
 use chrono::Utc;
 use credentials::polymarket::PolymarketCredentials;
 use polymarket_client_sdk_v2::auth::state::Authenticated;
-use polymarket_client_sdk_v2::auth::{LocalSigner, Normal, Signer};
+use polymarket_client_sdk_v2::auth::{Credentials, LocalSigner, Normal, Signer, Uuid};
 use protocol::orders::{
     FillInfo, HeartbeatAck, MarketVersion, OrderAck, OrderError, OrderKind, OrderStatus, PlaceOne,
     Side, Tif,
@@ -110,19 +110,27 @@ impl PolymarketRestClient {
         let funder = resolve_funder(&creds, &signer, sig_type)?;
 
         let base_url: String = base_url.into();
-        let unauth = Client::new(&base_url, Config::default())
-            .map_err(|e| anyhow::anyhow!("polymarket sdk Client::new: {e}"))?;
-        let mut auth = unauth.authentication_builder(&signer);
-        if let Some(t) = sig_type {
-            auth = auth.signature_type(t);
-        }
-        if let Some(f) = funder {
-            auth = auth.funder(f);
-        }
-        let client = auth
-            .authenticate()
-            .await
-            .map_err(|e| anyhow::anyhow!("polymarket sdk authenticate: {e}"))?;
+
+        // Use the API key stored in the credentials file when it is complete.
+        // Deriving one sends a signed `POST /auth/api-key`, which can create
+        // an extra key on the account, so it happens only when the file holds
+        // no key. The SDK does not check stored credentials, so prove them
+        // with one authenticated read; a refused key stops start-up rather
+        // than silently creating another.
+        let client = match stored_api_credentials(&creds) {
+            Some(stored) => {
+                let c = authenticate(&base_url, &signer, sig_type, funder, Some(stored)).await?;
+                c.api_keys().await.map_err(|e| {
+                    anyhow::anyhow!(
+                        "polymarket: stored API credentials refused ({e}); fix \
+                         api_key/secret/passphrase, or remove all three to derive a key"
+                    )
+                })?;
+                tracing::info!("polymarket: using stored API credentials");
+                c
+            }
+            None => authenticate(&base_url, &signer, sig_type, funder, None).await?,
+        };
 
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
@@ -362,6 +370,48 @@ fn resolve_funder(
         )),
         _ => Ok(None),
     }
+}
+
+/// The API key trio from the credentials file, when all three parts are
+/// present and the key is a UUID. Anything less means "derive one".
+fn stored_api_credentials(creds: &PolymarketCredentials) -> Option<Credentials> {
+    let key = Uuid::parse_str(creds.api_key.trim()).ok()?;
+    let secret = creds.secret.trim();
+    let passphrase = creds.passphrase.as_deref().map(str::trim).unwrap_or("");
+    if secret.is_empty() || passphrase.is_empty() {
+        return None;
+    }
+    Some(Credentials::new(
+        key,
+        secret.to_string(),
+        passphrase.to_string(),
+    ))
+}
+
+/// Build an authenticated SDK client. With `stored` the SDK uses that API
+/// key as-is; without it the SDK creates or derives one from the signer.
+async fn authenticate(
+    base_url: &str,
+    signer: &PrivKeySigner,
+    sig_type: Option<SignatureType>,
+    funder: Option<Address>,
+    stored: Option<Credentials>,
+) -> anyhow::Result<Client<Authenticated<Normal>>> {
+    let unauth = Client::new(base_url, Config::default())
+        .map_err(|e| anyhow::anyhow!("polymarket sdk Client::new: {e}"))?;
+    let mut auth = unauth.authentication_builder(signer);
+    if let Some(t) = sig_type {
+        auth = auth.signature_type(t);
+    }
+    if let Some(f) = funder {
+        auth = auth.funder(f);
+    }
+    if let Some(c) = stored {
+        auth = auth.credentials(c);
+    }
+    auth.authenticate()
+        .await
+        .map_err(|e| anyhow::anyhow!("polymarket sdk authenticate: {e}"))
 }
 
 fn map_sdk_err(e: impl std::fmt::Display) -> OrderError {
@@ -734,6 +784,28 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
+    }
+
+    #[test]
+    fn stored_api_credentials_need_all_three_parts() {
+        let key = "f467bf49-b1b2-6a4a-11da-7a8b0d573dc3";
+        let full = creds(&format!(
+            r#"{{"api_key":"{key}","secret":"c2VjcmV0","passphrase":"pass"}}"#
+        ));
+        let c = stored_api_credentials(&full).expect("complete trio");
+        assert_eq!(c.key().to_string(), key);
+
+        for partial in [
+            r#"{"api_key":"","secret":"c2VjcmV0","passphrase":"pass"}"#.to_string(),
+            r#"{"api_key":"<your-api-key>","secret":"c2VjcmV0","passphrase":"pass"}"#.to_string(),
+            format!(r#"{{"api_key":"{key}","secret":"","passphrase":"pass"}}"#),
+            format!(r#"{{"api_key":"{key}","secret":"c2VjcmV0"}}"#),
+        ] {
+            assert!(
+                stored_api_credentials(&creds(&partial)).is_none(),
+                "{partial} must fall back to deriving"
+            );
+        }
     }
 
     #[test]
