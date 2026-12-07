@@ -1,0 +1,12 @@
+[package]
+name = "pretrade"
+version = { workspace = true }
+edition = { workspace = true }
+authors = { workspace = true }
+license = { workspace = true }
+description = "Pre-trade limits: pretrade.yaml schema, local order/account state, and the rules"
+
+[dependencies]
+protocol = { workspace = true }
+serde = { workspace = true }
+serde_yaml = { workspace = true }
