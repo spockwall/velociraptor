@@ -151,7 +151,7 @@ pub struct HeartbeatAck {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum OrderError {
-    RiskRejected {
+    PretradeRejected {
         rule: String,
         detail: String,
     },
@@ -280,6 +280,30 @@ mod tests {
 }
 
 #[cfg(test)]
+mod wire_spelling_tests {
+    use super::*;
+
+    /// The strings clients match on. `rename_all = "lowercase"` joins the
+    /// words of a variant, so `PartiallyFilled` is `partiallyfilled`, with
+    /// no underscore. Changing any of these breaks deployed clients.
+    #[test]
+    fn order_status_spelling_is_pinned() {
+        for (status, wire) in [
+            (OrderStatus::New, "new"),
+            (OrderStatus::PartiallyFilled, "partiallyfilled"),
+            (OrderStatus::Filled, "filled"),
+            (OrderStatus::Canceled, "canceled"),
+            (OrderStatus::Rejected, "rejected"),
+            (OrderStatus::Expired, "expired"),
+        ] {
+            assert_eq!(serde_json::to_value(status).unwrap(), wire);
+            let back: OrderStatus = serde_json::from_value(wire.into()).unwrap();
+            assert_eq!(back, status);
+        }
+    }
+}
+
+#[cfg(test)]
 mod market_version_tests {
     use super::*;
 
@@ -290,11 +314,9 @@ mod market_version_tests {
         let p: PlaceOne = serde_json::from_str(json).unwrap();
         assert_eq!(p.market_version, None);
         // And `None` is not written back, so old readers see the old shape.
-        assert!(
-            !serde_json::to_string(&p)
-                .unwrap()
-                .contains("market_version")
-        );
+        assert!(!serde_json::to_string(&p)
+            .unwrap()
+            .contains("market_version"));
     }
 
     #[test]

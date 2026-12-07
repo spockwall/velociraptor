@@ -2051,6 +2051,7 @@ dependencies = [
  "logging",
  "lru 0.18.0",
  "polymarket_client_sdk_v2",
+ "pretrade",
  "prometheus",
  "protocol",
  "redis",
@@ -3689,6 +3690,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9"
 dependencies = [
  "zerocopy",
+]
+
+[[package]]
+name = "pretrade"
+version = "0.1.0"
+dependencies = [
+ "protocol",
+ "serde",
+ "serde_yaml",
 ]
 
 [[package]]

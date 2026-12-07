@@ -12,6 +12,7 @@ members = [
     "crates/msg",
     "crates/clock",
     "crates/configs",
+    "crates/pretrade",
     "crates/constants",
     "crates/credentials",
     "crates/endpoints",
@@ -26,6 +27,7 @@ resolver = "2"
 orderbook = { path = "orderbook" }
 clock = { path = "crates/clock" }
 configs = { path = "crates/configs" }
+pretrade = { path = "crates/pretrade" }
 connection = { path = "crates/connection" }
 constants = { path = "crates/constants" }
 credentials = { path = "crates/credentials" }

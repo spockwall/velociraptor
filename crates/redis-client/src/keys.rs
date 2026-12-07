@@ -140,7 +140,7 @@ impl Executor {
     /// One-shot trigger: executor calls cancel_all on every client and DELs the key.
     pub const CANCEL_ALL: &'static str = "executor:cancel_all";
     /// One-shot trigger: executor re-reads its YAML config and swaps the
-    /// active risk limits, then DELs the key.
+    /// active pretrade limits, then DELs the key.
     pub const RELOAD_CONFIG: &'static str = "executor:reload_config";
     /// Backend writes this every 5s; executor auto-engages local kill-switch
     /// if no update for 30s.

@@ -132,10 +132,7 @@ impl StreamEngine {
                         // Get or create the orderbook entry.
                         let mut entry = orderbooks.entry(key.clone()).or_insert_with(|| {
                             info!("Creating new orderbook for {key}");
-                            Arc::new(Orderbook::new(
-                                update.symbol.clone(),
-                                update.exchange,
-                            ))
+                            Arc::new(Orderbook::new(update.symbol.clone(), update.exchange))
                         });
 
                         // Apply update — get a mutable Orderbook via Arc::make_mut.
