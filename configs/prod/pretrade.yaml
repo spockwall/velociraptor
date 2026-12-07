@@ -1,0 +1,46 @@
+# PROD pre-trade limits, read by the executor from the directory of its
+# --config file. Apply an edit without a restart: SET executor:reload_config 1.
+#
+# - Every limit is optional; a limit that is left out is not enforced.
+# - An unknown key or exchange name fails the load: the executor does not
+#   start, and a hot reload keeps the previous limits.
+# - `account` limits the whole exchange, `default` each symbol, and
+#   `symbols.<symbol>` overrides `default` field by field.
+#
+# All fields and the rule each one drives:
+# .claude/skills/velociraptor-executor/SKILL.md, "Pre-trade module".
+
+enabled: true
+
+# Reconciliation of local state against the exchange (Polymarket only).
+sync:
+  enabled: true
+  interval_secs: 5
+  max_staleness_secs: 15
+  on_stale: reject
+  unknown_grace_secs: 10
+  fill_settle_secs: 3
+  sync_before_reject: true
+
+# Every exchange the executor trades on needs an entry here while `enabled`
+# is true; a missing one fails the load. To trade an exchange with no limits,
+# give it an empty entry:
+#   kalshi: {}
+exchanges:
+  polymarket:
+    default:
+      min_qty: 1
+      max_qty: 100
+      max_notional: 500
+      price_ref_max_deviation_pct: 20
+      max_orders_per_min: 30
+      max_open_orders: 10
+
+  kalshi:
+    default:
+      min_qty: 1
+      max_qty: 200
+      max_notional: 500
+      price_ref_max_deviation_pct: 20
+      max_orders_per_min: 30
+      max_open_orders: 10

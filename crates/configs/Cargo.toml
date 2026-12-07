@@ -4,7 +4,7 @@ version = { workspace = true }
 edition = { workspace = true }
 authors = { workspace = true }
 license = { workspace = true }
-description = "Service/risk/market config structs and YAML loading"
+description = "Service/market config structs and YAML loading"
 
 [dependencies]
 anyhow = { workspace = true }

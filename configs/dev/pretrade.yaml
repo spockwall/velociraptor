@@ -1,0 +1,65 @@
+# DEV pre-trade limits: a complete example with loose values.
+# Dev orders trade real funds, so tighten the values before enabling.
+# Delete a line to switch that limit off. Reload: SET executor:reload_config 1
+
+enabled: false
+
+sync:                               # reconcile with the exchange (Polymarket)
+  enabled: true
+  interval_secs: 5
+  max_staleness_secs: 15
+  on_stale: reject                  # reject | allow
+  unknown_grace_secs: 10
+  fill_settle_secs: 3
+  sync_before_reject: true
+  # user_events_endpoint: "tcp://127.0.0.1:5559"
+
+# Every exchange the executor trades on needs an entry here while `enabled`
+# is true; a missing one fails the load. To trade an exchange with no limits,
+# give it an empty entry:
+#   kalshi: {}
+exchanges:
+  polymarket:
+    account:                        # whole exchange
+      max_orders_per_min: 600
+      max_notional_per_min: 10000
+      max_open_orders: 200
+      max_open_notional: 10000
+      max_exposure: 50000
+      min_free_balance: 0
+      max_daily_spend: 100000
+
+    default:                        # every symbol
+      min_qty: 1
+      max_qty: 10000
+      max_notional: 10000
+      min_px: 0.001
+      max_px: 0.999
+      allowed_sides: [buy, sell]
+      allowed_kinds: [limit, market]
+      allowed_tifs: [GTC, GTD, IOC, FOK]
+      price_ref_max_deviation_pct: 100
+      price_ref_required: false
+      price_ref_max_age_ms: 60000
+      max_orders_per_min: 300
+      max_open_orders: 100
+      max_open_notional: 5000
+      max_position: 50000
+
+    symbols:                        # one symbol: listed fields replace `default`
+      "21742633143463906290569050155826241533067272736897614950488156847949938836455":
+        max_qty: 50
+        max_open_orders: 2
+        allowed_sides: [buy]
+
+  kalshi:
+    default:
+      min_qty: 1
+      max_qty: 10000
+      max_notional: 10000
+      max_orders_per_min: 300
+      max_open_orders: 100
+
+    symbols:
+      "KXBTC15M-26MAY2510-T100000":
+        max_qty: 100

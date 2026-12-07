@@ -2,7 +2,7 @@
 # Selected by `make up LABEL=dev` (the default when LABEL is omitted).
 # Pairs with credentials/dev/. Paths here are CONTAINER paths (/app/...); the
 # host data root is ./data in dev (compose maps $DATA_DIR -> /app/data;
-# Makefile sets DATA_DIR=./data). Differs from prod: dev wallet, risk gate
+# Makefile sets DATA_DIR=./data). Differs from prod: dev wallet, pretrade gate
 # OFF, debug logging. The executor still trades on the live CLOB with real funds.
 server:
   pub_endpoint: "tcp://*:5555"
@@ -106,5 +106,3 @@ executor:
   audit_dir: "/app/data/executor"
   audit_stream_cap: 100000
 
-# Pre-trade risk gate now lives in the sibling configs/dev/risk.yaml (loaded by
-# the executor; hot-reloadable via `SET executor:reload_config 1`). Off in dev.
