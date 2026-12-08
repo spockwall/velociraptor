@@ -22,6 +22,7 @@ That replaces the standalone `scripts/poly_heartbeat.py` script.
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import time
@@ -73,6 +74,22 @@ def _log_fill(kind: str, label: Optional[str], ack: dict) -> None:
         f"oid={ack.get('exchange_oid')} status={ack.get('status')} "
         f"fill={json.dumps(fill, default=str)}"
     )
+
+
+_oid_seq = itertools.count()
+
+
+def _default_client_oid(prefix: str, symbol: str) -> str:
+    """Client order id for a caller that did not supply one.
+
+    The executor treats `client_oid` as an idempotency key: a second place
+    with an id it accepted in the last 60 s is answered from cache and never
+    sent. The millisecond timestamp alone is not unique (two orders in one
+    millisecond, on symbols sharing a prefix), so a per-process sequence
+    number is added. Uniqueness across engine restarts comes from the
+    timestamp.
+    """
+    return f"{prefix}-{int(time.time() * 1000)}-{next(_oid_seq)}-{symbol[:6]}"
 
 
 class OrderRouter:
@@ -142,7 +159,7 @@ class OrderRouter:
         number. Set `px` at the price you expect to pay to keep the two
         close."""
         if client_oid is None:
-            client_oid = f"te-{int(time.time() * 1000)}-{symbol[:6]}"
+            client_oid = _default_client_oid("te", symbol)
         req = _place_req(
             self._exchange,
             client_oid=client_oid,
@@ -234,7 +251,7 @@ class OrderRouter:
                 f"place_market: tif must be 'IOC' or 'FOK', got {tif!r}"
             )
         if client_oid is None:
-            client_oid = f"te-mkt-{int(time.time() * 1000)}-{symbol[:6]}"
+            client_oid = _default_client_oid("te-mkt", symbol)
         req = _place_req(
             self._exchange,
             client_oid=client_oid,

@@ -111,7 +111,7 @@ export interface ControlStatus {
     last_heartbeat_secs: number;
 }
 
-export type ControlAction = { type: "halt" } | { type: "resume" } | { type: "reload_risk" };
+export type ControlAction = { type: "halt" } | { type: "resume" } | { type: "reload_pretrade" };
 
 // System monitor — mirrors `backend/src/routes/monitor.rs`.
 
@@ -247,7 +247,7 @@ export type Side = "buy" | "sell";
 
 export type OrderStatus =
     | "new"
-    | "partially_filled"
+    | "partiallyfilled"
     | "filled"
     | "canceled"
     | "rejected"
@@ -281,7 +281,7 @@ export interface UserFill {
     maker_orders: unknown | null;
 }
 
-/// One order-lifecycle event (new / partially_filled / filled / canceled / …).
+/// One order-lifecycle event (new / partiallyfilled / filled / canceled / …).
 export interface UserOrderUpdate {
     type: "order_update";
     exchange: string;

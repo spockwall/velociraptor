@@ -66,7 +66,7 @@ export default function ControlPage() {
         };
     }, []);
 
-    async function sendControl(action: { type: "halt" | "resume" | "reload_risk" }, label: string) {
+    async function sendControl(action: { type: "halt" | "resume" | "reload_pretrade" }, label: string) {
         setBusy(true);
         pushLog("info", `→ ${label}`);
         try {
@@ -86,7 +86,7 @@ export default function ControlPage() {
         "flex-1 min-w-[7rem] py-3 rounded-md text-sm font-mono font-semibold text-white shadow-sm transition-all cursor-pointer flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed";
     const haltBtn = `${btnBase} bg-accent-red-bright hover:bg-accent-red-bright-hover`;
     const resumeBtn = `${btnBase} bg-accent-green-bright hover:bg-accent-green-bright-hover`;
-    // reloadBtn — kept commented alongside the disabled "reload risk" button below.
+    // reloadBtn — kept commented alongside the disabled "reload pretrade" button below.
     // const reloadBtn = `${btnBase} bg-accent-blue-bright hover:bg-accent-blue-bright-hover`;
 
     // ── Status badge ─────────────────────────────────────────────────────────
@@ -162,10 +162,10 @@ export default function ControlPage() {
                     </button>
                     {/*<button
                         disabled={busy}
-                        onClick={() => sendControl({ type: "reload_risk" }, "reload risk config")}
+                        onClick={() => sendControl({ type: "reload_pretrade" }, "reload pretrade config")}
                         className={reloadBtn}
                     >
-                        reload risk
+                        reload pretrade
                     </button>*/}
                 </div>
             </div>
