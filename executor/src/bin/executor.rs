@@ -89,6 +89,9 @@ async fn main() -> anyhow::Result<()> {
 
     // ── REST clients ─────────────────────────────────────────────────────
     let mut clients: ClientMap = HashMap::new();
+    // Accounts the pre-trade module reconciles against. Only Polymarket
+    // implements the read side today.
+    let mut sources: executor::pretrade::SourceMap = HashMap::new();
     let poly_creds = PolymarketCredentials::load(&args.credentials);
     // Polymarket has one CLOB host. The pre-cutover test host
     // (`clob-v2.polymarket.com`) was retired and no longer resolves, so
@@ -96,10 +99,12 @@ async fn main() -> anyhow::Result<()> {
     let poly_base = poly_ep::BASE_URL;
     match PolymarketRestClient::new(poly_creds, poly_base).await {
         Ok(c) => {
+            let c = Arc::new(c);
             clients.insert(
                 ExchangeName::Polymarket,
-                Arc::new(c) as Arc<dyn RestOrderClient>,
+                c.clone() as Arc<dyn RestOrderClient>,
             );
+            sources.insert(ExchangeName::Polymarket, c);
             info!("polymarket: REST client built ({})", poly_base);
         }
         Err(e) => {
@@ -176,13 +181,18 @@ async fn main() -> anyhow::Result<()> {
         shutdown: shutdown.clone(),
         redis: redis.clone(),
         config_path: PathBuf::from(&args.config),
+        sources,
     }));
 
-    // Seed the pre-trade risk gate from the sibling `risk.yaml` (e.g.
-    // `configs/<label>/risk.yaml`) before serving, so limits are active from the
+    // Seed the pre-trade gate from the sibling `pretrade.yaml` (e.g.
+    // `configs/<label>/pretrade.yaml`) before serving, so limits are active from the
     // first order. Hot-reload (`executor:reload_config`) re-reads the same file.
-    executor.load_risk_config();
-    info!(risk_config = %executor.risk_config_path().display(), "executor: risk gate seeded");
+    // A pretrade file that exists but does not load stops start-up: running with
+    // a limit silently switched off is worse than not running.
+    if let Err(e) = executor.load_pretrade_config() {
+        anyhow::bail!("pretrade config invalid: {e}");
+    }
+    info!(pretrade_config = %executor.pretrade_config_path().display(), "executor: pretrade gate seeded");
 
     // Boot-time registry rehydrate + per-exchange reconcile.
     executor.rehydrate_registry(&audit_dir_path).await;
@@ -217,6 +227,22 @@ async fn main() -> anyhow::Result<()> {
             )
             .await;
         });
+    }
+
+    // ── Pre-trade reconcile: keep order / balance / position state in line
+    //    with each exchange. Idle while `pretrade.yaml` has it switched off.
+    executor.pretrade().sync().spawn(shutdown.clone());
+    if let Some(endpoint) = executor
+        .pretrade()
+        .config()
+        .sync
+        .user_events_endpoint
+        .clone()
+    {
+        executor
+            .pretrade()
+            .sync()
+            .spawn_user_events(endpoint, shutdown.clone());
     }
 
     // ── Gateway: ZMQ ROUTER transport ────────────────────────────────────

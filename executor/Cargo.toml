@@ -25,6 +25,7 @@ hex = { workspace = true }
 # `LocalSigner<k256::ecdsa::SigningKey>` in `polymarket.rs`.
 k256 = { workspace = true }
 configs = { workspace = true }
+pretrade = { workspace = true }
 credentials = { workspace = true }
 endpoints = { workspace = true }
 logging = { workspace = true }
@@ -60,6 +61,8 @@ zmq = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"
+# `test-util`: paused clock, so timeout tests do not wait in real time.
+tokio = { workspace = true, features = ["test-util"] }
 
 [[bin]]
 name = "executor"

@@ -13,14 +13,12 @@
 //! - [`Registry`]   — update the shared order registry post-dispatch
 //! - [`Gated`]      — operational gate (kill-switch / pause / deadman)
 //! - [`Dispatch`]   — actually send the order to the exchange REST client
-//! - [`Risk`]       — pre-trade risk pipeline (the only thing that can
-//!                    reject on risk grounds)
 //! - [`Meter`]      — metrics counters
 //!
-//! Position / Exposure subsystems would extend `Risk` (or, if they
-//! evolve independently, get their own traits) — `handle_one` does not
-//! need to change.
+//! Pre-trade is not a trait here: it is the self-contained
+//! [`crate::pretrade::Pretrade`] module, which `handle_one` calls directly.
 
+use crate::rest::CancelOutcome;
 use async_trait::async_trait;
 use protocol::orders::{OrderError, OrderRequest, OrderResponse, OrderResult};
 
@@ -58,19 +56,15 @@ pub trait Gated: Send + Sync {
 
 #[async_trait]
 pub trait Dispatch: Send + Sync {
-    /// Forward `req` to the configured REST client.
-    async fn dispatch(&self, req: &OrderRequest) -> Result<OrderResult, OrderError>;
-}
-
-#[async_trait]
-pub trait Risk: Send + Sync {
-    /// Run the pre-trade pipeline. Returns `Some((rule, detail))` on the
-    /// first rejection, `None` if the order passes (or risk is
-    /// disabled / unconfigured for this scope).
-    async fn run_pretrade(&self, req: &OrderRequest) -> Option<(&'static str, String)>;
+    /// Forward `req` to the configured REST client. Returns the answer for
+    /// the caller plus, for a cancel action that succeeded, which exchange
+    /// ids it removed from the book.
+    async fn dispatch(
+        &self,
+        req: &OrderRequest,
+    ) -> (Result<OrderResult, OrderError>, Option<CancelOutcome>);
 }
 
 pub trait Meter: Send + Sync {
-    fn inc_risk_rejection(&self, rule: &str);
-    fn set_open_orders(&self, exchange: &str, symbol: &str, count: i64);
+    fn inc_pretrade_rejection(&self, rule: &str);
 }

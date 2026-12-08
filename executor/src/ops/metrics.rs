@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use axum::{response::IntoResponse, routing::get, Router};
 use prometheus::{
-    Encoder, Histogram, HistogramOpts, IntCounterVec, IntGauge, IntGaugeVec, Opts, Registry,
-    TextEncoder,
+    Encoder, GaugeVec, Histogram, HistogramOpts, IntCounterVec, IntGauge, IntGaugeVec, Opts,
+    Registry, TextEncoder,
 };
 use tracing::info;
 
@@ -19,7 +19,22 @@ pub struct Metrics {
     pub circuit_state: IntGaugeVec,
     pub audit_lag_seconds: IntGauge,
     pub open_orders: IntGaugeVec,
-    pub risk_rejections_total: IntCounterVec,
+    pub pretrade_rejections_total: IntCounterVec,
+    /// Orders that broke a rule while the gate was in `observe` mode.
+    pub pretrade_would_reject_total: IntCounterVec,
+    /// Time one request spends in `Pretrade::admit`, refusals included.
+    pub pretrade_admit_seconds: Histogram,
+    /// Time one request spends in `Pretrade::settle`.
+    pub pretrade_settle_seconds: Histogram,
+    /// Unix seconds of the last exchange snapshot the pre-trade module applied.
+    pub pretrade_last_sync_unix: IntGaugeVec,
+    pub pretrade_sync_failures_total: IntCounterVec,
+    /// Orders the pre-trade module tracks, by state (pending / live / unknown).
+    pub pretrade_orders: IntGaugeVec,
+    /// Collateral balance at the last snapshot.
+    pub pretrade_balance: GaugeVec,
+    /// User-channel order events by what they did to the local state.
+    pub pretrade_user_events_total: IntCounterVec,
 }
 
 impl Metrics {
@@ -63,9 +78,78 @@ impl Metrics {
             &["exchange", "symbol"],
         )
         .unwrap();
-        let risk_rejections_total = IntCounterVec::new(
-            Opts::new("executor_risk_rejections_total", "Risk rejections by rule"),
+        let pretrade_rejections_total = IntCounterVec::new(
+            Opts::new(
+                "executor_pretrade_rejections_total",
+                "Pretrade rejections by rule",
+            ),
             &["rule"],
+        )
+        .unwrap();
+        // The gate works in memory, so the buckets start at microseconds.
+        // The top ones catch the reconcile round before a stateful refusal.
+        let gate_buckets = vec![
+            5e-6, 1e-5, 2.5e-5, 5e-5, 1e-4, 2.5e-4, 5e-4, 1e-3, 2.5e-3, 1e-2, 5e-2, 0.25, 1.0, 5.0,
+        ];
+        let pretrade_admit_seconds = Histogram::with_opts(
+            HistogramOpts::new(
+                "executor_pretrade_admit_seconds",
+                "Time a request spends in the pre-trade admit step",
+            )
+            .buckets(gate_buckets.clone()),
+        )
+        .unwrap();
+        let pretrade_settle_seconds = Histogram::with_opts(
+            HistogramOpts::new(
+                "executor_pretrade_settle_seconds",
+                "Time a request spends in the pre-trade settle step",
+            )
+            .buckets(gate_buckets),
+        )
+        .unwrap();
+        let pretrade_would_reject_total = IntCounterVec::new(
+            Opts::new(
+                "executor_pretrade_would_reject_total",
+                "Orders sent in observe mode that broke a rule, by rule",
+            ),
+            &["rule"],
+        )
+        .unwrap();
+        let pretrade_last_sync_unix = IntGaugeVec::new(
+            Opts::new(
+                "executor_pretrade_last_sync_unix",
+                "Unix seconds of the last applied exchange snapshot",
+            ),
+            &["exchange"],
+        )
+        .unwrap();
+        let pretrade_sync_failures_total = IntCounterVec::new(
+            Opts::new(
+                "executor_pretrade_sync_failures_total",
+                "Reconcile rounds that failed",
+            ),
+            &["exchange"],
+        )
+        .unwrap();
+        let pretrade_orders = IntGaugeVec::new(
+            Opts::new("executor_pretrade_orders", "Tracked orders by state"),
+            &["exchange", "state"],
+        )
+        .unwrap();
+        let pretrade_balance = GaugeVec::new(
+            Opts::new(
+                "executor_pretrade_balance",
+                "Collateral balance at the last snapshot",
+            ),
+            &["exchange"],
+        )
+        .unwrap();
+        let pretrade_user_events_total = IntCounterVec::new(
+            Opts::new(
+                "executor_pretrade_user_events_total",
+                "User-channel order events by effect",
+            ),
+            &["exchange", "effect"],
         )
         .unwrap();
 
@@ -81,7 +165,31 @@ impl Metrics {
             .unwrap();
         registry.register(Box::new(open_orders.clone())).unwrap();
         registry
-            .register(Box::new(risk_rejections_total.clone()))
+            .register(Box::new(pretrade_rejections_total.clone()))
+            .unwrap();
+        registry
+            .register(Box::new(pretrade_would_reject_total.clone()))
+            .unwrap();
+        registry
+            .register(Box::new(pretrade_admit_seconds.clone()))
+            .unwrap();
+        registry
+            .register(Box::new(pretrade_settle_seconds.clone()))
+            .unwrap();
+        registry
+            .register(Box::new(pretrade_last_sync_unix.clone()))
+            .unwrap();
+        registry
+            .register(Box::new(pretrade_sync_failures_total.clone()))
+            .unwrap();
+        registry
+            .register(Box::new(pretrade_orders.clone()))
+            .unwrap();
+        registry
+            .register(Box::new(pretrade_balance.clone()))
+            .unwrap();
+        registry
+            .register(Box::new(pretrade_user_events_total.clone()))
             .unwrap();
 
         Self {
@@ -93,7 +201,15 @@ impl Metrics {
             circuit_state,
             audit_lag_seconds,
             open_orders,
-            risk_rejections_total,
+            pretrade_rejections_total,
+            pretrade_would_reject_total,
+            pretrade_admit_seconds,
+            pretrade_settle_seconds,
+            pretrade_last_sync_unix,
+            pretrade_sync_failures_total,
+            pretrade_orders,
+            pretrade_balance,
+            pretrade_user_events_total,
         }
     }
 }

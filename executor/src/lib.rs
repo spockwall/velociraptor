@@ -6,7 +6,7 @@
 //! - [`control`]   — kill switch and graceful shutdown plumbing
 //! - [`rest`]      — per-exchange REST order clients (Polymarket today)
 //! - [`ops`]       — operational concerns (audit log, metrics, reconcile, secrets)
-//! - [`pretrade`]  — pre-trade risk gate (per-exchange/symbol limits)
+//! - [`pretrade`]  — pre-trade gate on the order path, and the sync that keeps its local state in step with each exchange
 //! - [`registry`]  — `OrderRegistry`: idempotency + reconcile known-set
 //! - [`error`]     — crate-level error type
 

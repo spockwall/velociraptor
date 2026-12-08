@@ -27,7 +27,7 @@
 //! `invalid_price`) with an IOC/FOK tif, so it crosses the book and fills
 //! immediately rather than resting.
 
-use super::RestOrderClient;
+use super::{CancelOutcome, RestOrderClient};
 use crate::error::{map_http_status, map_internal, map_reqwest};
 use async_trait::async_trait;
 use chrono::Utc;
@@ -125,7 +125,7 @@ impl KalshiRestClient {
     /// `get_orders`, `cancel_all`, and `cancel_market` — all three want live
     /// orders only, so filter to `status=resting`: without it the endpoint
     /// also returns executed/canceled history, which would inflate
-    /// open-order risk reconciliation and make cancel sweeps re-cancel
+    /// open-order pretrade reconciliation and make cancel sweeps re-cancel
     /// settled orders forever.
     async fn list_rows(&self) -> Result<Vec<OrderRow>, OrderError> {
         let resp: GetOrdersResp = self
@@ -417,7 +417,10 @@ struct AmendResp {
 /// envelope like the deprecated V1 cancel had.
 #[derive(Deserialize)]
 struct CancelOrderV2Resp {
+    // Parsed so the response shape stays under test; the cancel path
+    // itself only needs to know the request succeeded.
     #[serde(default)]
+    #[allow(dead_code)]
     client_order_id: String,
     // `order_id`, `reduced_by`, `ts_ms` are echoed too; we already hold the
     // id and don't use the rest (serde ignores unknown fields).
@@ -685,7 +688,7 @@ impl RestOrderClient for KalshiRestClient {
         })
     }
 
-    async fn cancel(&self, exchange_oid: &str) -> Result<OrderAck, OrderError> {
+    async fn cancel(&self, exchange_oid: &str) -> Result<CancelOutcome, OrderError> {
         // V2 cancel. The V1 path (`DELETE /portfolio/orders/{id}`) is
         // deprecated and 410s `deprecated_v1_order_endpoint`.
         let path = format!("{}{}", ep::EVENTS_ORDER_BY_ID, exchange_oid);
@@ -693,48 +696,41 @@ impl RestOrderClient for KalshiRestClient {
             .request::<(), CancelOrderV2Resp>(Method::DELETE, &path, None, None)
             .await;
 
-        let client_oid = match result {
-            Ok(resp) => resp.client_order_id,
+        match result {
+            Ok(_) => Ok(CancelOutcome::one(exchange_oid)),
             // Cancel is idempotent: a 404 means the order is already gone
             // (filled / expired / cancelled in a prior pass), which is exactly
             // the end state cancel wants. Treat it as success rather than
             // erroring — this keeps `cancel_all` sweeps and retries clean.
-            Err(e) if is_not_found(&e) => String::new(),
-            Err(e) => return Err(e),
-        };
-
-        Ok(OrderAck {
-            client_oid,
-            exchange_oid: exchange_oid.to_string(),
-            status: OrderStatus::Canceled,
-            ex_timestamp: 0,
-            recv_timestamp: now_ns(),
-            fill: None,
-        })
+            Err(e) if is_not_found(&e) => Ok(CancelOutcome::one(exchange_oid)),
+            Err(e) => Err(e),
+        }
     }
 
-    async fn cancel_all(&self) -> Result<u32, OrderError> {
+    async fn cancel_all(&self) -> Result<CancelOutcome, OrderError> {
         // No bulk endpoint — list then DELETE each. Per-order failures are
-        // swallowed so one stale id can't abort the sweep; we count successes.
+        // reported, not raised, so one stale id can't abort the sweep.
         let rows = self.list_rows().await?;
-        let mut cancelled = 0u32;
+        let mut out = CancelOutcome::default();
         for row in rows {
-            if self.cancel(&row.order_id).await.is_ok() {
-                cancelled += 1;
+            match self.cancel(&row.order_id).await {
+                Ok(_) => out.canceled.push(row.order_id),
+                Err(e) => out.not_canceled.push((row.order_id, format!("{e:?}"))),
             }
         }
-        Ok(cancelled)
+        Ok(out)
     }
 
-    async fn cancel_market(&self, symbol: &str) -> Result<u32, OrderError> {
+    async fn cancel_market(&self, symbol: &str) -> Result<CancelOutcome, OrderError> {
         let rows = self.list_rows().await?;
-        let mut cancelled = 0u32;
+        let mut out = CancelOutcome::default();
         for row in rows.into_iter().filter(|r| r.ticker == symbol) {
-            if self.cancel(&row.order_id).await.is_ok() {
-                cancelled += 1;
+            match self.cancel(&row.order_id).await {
+                Ok(_) => out.canceled.push(row.order_id),
+                Err(e) => out.not_canceled.push((row.order_id, format!("{e:?}"))),
             }
         }
-        Ok(cancelled)
+        Ok(out)
     }
 
     async fn get_order(&self, exchange_oid: &str) -> Result<OrderStatus, OrderError> {

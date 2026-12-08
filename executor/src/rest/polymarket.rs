@@ -6,8 +6,9 @@
 //! This module is a thin adapter that:
 //!
 //!   1. Builds an authenticated SDK `Client<Authenticated<Normal>>` from
-//!      `credentials::PolymarketCredentials` (only `eth_priv_key` is
-//!      consumed; the SDK derives the L2 trio internally on `authenticate()`).
+//!      `credentials::PolymarketCredentials`: `eth_priv_key` signs orders,
+//!      and the stored `api_key` / `secret` / `passphrase` authenticate
+//!      every request. The executor never creates or derives an API key.
 //!   2. Implements `RestOrderClient` by translating our generic `PlaceOne`
 //!      / `OrderAck` types into the SDK's order builder + response types.
 //!
@@ -37,8 +38,12 @@ use protocol::orders::{
 // `LocalSigner` is generic; `from_str` produces this concrete shape (k256
 // ECDSA key) — same as `alloy_signer_local::PrivateKeySigner`.
 type PrivKeySigner = LocalSigner<k256::ecdsa::SigningKey>;
-use polymarket_client_sdk_v2::clob::types::request::{CancelMarketOrderRequest, OrdersRequest};
-use polymarket_client_sdk_v2::clob::types::response::PostOrderResponse;
+use polymarket_client_sdk_v2::clob::types::request::{
+    BalanceAllowanceRequest, CancelMarketOrderRequest, OrdersRequest,
+};
+use polymarket_client_sdk_v2::clob::types::response::OpenOrderResponse;
+use polymarket_client_sdk_v2::clob::types::response::{CancelOrdersResponse, PostOrderResponse};
+use polymarket_client_sdk_v2::clob::types::AssetType;
 use polymarket_client_sdk_v2::clob::types::SignedOrder;
 use polymarket_client_sdk_v2::clob::types::{
     Amount, OrderStatusType, OrderType, Side as SdkSide, SignatureType, TickSize,
@@ -47,12 +52,17 @@ use polymarket_client_sdk_v2::clob::{Client, Config};
 use polymarket_client_sdk_v2::types::{Address, Decimal, U256};
 use polymarket_client_sdk_v2::{derive_proxy_wallet, derive_safe_wallet};
 
-use super::{RestOrderClient, TargetPrice};
+use super::{CancelOutcome, RestOrderClient, TargetPrice};
 use crate::error::map_internal;
+use crate::pretrade::{AccountSource, RemoteOrder, RemotePosition};
 
 /// How often `spawn_keep_warm` touches each connection. Short enough to stay
 /// inside typical server and load-balancer idle timeouts (60 s and up).
 const KEEP_WARM_INTERVAL: std::time::Duration = std::time::Duration::from_secs(20);
+/// Ceiling on one keep-warm request. The SDK's client sets no timeout of
+/// its own, so without this a request on a dead connection would never
+/// return and the pings would stop.
+const KEEP_WARM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// CLOB order-placement path.
 const ORDER_PATH: &str = "/order";
@@ -86,12 +96,20 @@ pub struct PolymarketRestClient {
     /// entries are never invalidated; the LRU bound only caps memory as
     /// rolling windows mint new ids.
     versions: Mutex<LruCache<String, MarketVersion>>,
+    /// The wallet that holds funds and positions: the funder when there is
+    /// one, else the signer itself.
+    holder: Address,
 }
 
 impl PolymarketRestClient {
-    /// Construct an authenticated client. Async because the SDK's
-    /// `authenticate()` performs an HTTP round-trip to derive (or fetch) the
-    /// L2 api key/secret/passphrase from the EOA signer.
+    /// Construct an authenticated client from the API key stored in the
+    /// credentials file. Async because the key is proved with one
+    /// authenticated read before the client is handed out.
+    ///
+    /// Fails when `api_key`, `secret` and `passphrase` are not all present,
+    /// or when the exchange refuses them. It never creates or derives a
+    /// key: that sends a signed `POST /auth/api-key` and can leave an extra
+    /// key on the account.
     pub async fn new(
         creds: PolymarketCredentials,
         base_url: impl Into<String>,
@@ -115,27 +133,21 @@ impl PolymarketRestClient {
 
         let base_url: String = base_url.into();
 
-        // Use the API key stored in the credentials file when it is complete.
-        // Deriving one sends a signed `POST /auth/api-key`, which can create
-        // an extra key on the account, so it happens only when the file holds
-        // no key. The SDK does not check stored credentials, so prove them
-        // with one authenticated read; a refused key stops start-up rather
-        // than silently creating another.
-        let client = match stored_api_credentials(&creds) {
-            Some(stored) => {
-                let c = authenticate(&base_url, &signer, sig_type, funder, Some(stored)).await?;
-                c.api_keys().await.map_err(|e| {
-                    anyhow::anyhow!(
-                        "polymarket: stored API credentials refused ({e}); fix \
-                         api_key/secret/passphrase, or remove all three to derive a key"
-                    )
-                })?;
-                tracing::info!("polymarket: using stored API credentials");
-                c
-            }
-            None => authenticate(&base_url, &signer, sig_type, funder, None).await?,
-        };
+        // The API key must be in the credentials file, complete. The SDK
+        // does not check stored credentials, so prove them with one
+        // authenticated read; an incomplete or refused key stops start-up.
+        let stored = stored_api_credentials(&creds).map_err(|e| anyhow::anyhow!(e))?;
+        let client = authenticate(&base_url, &signer, sig_type, funder, stored).await?;
+        client.api_keys().await.map_err(|e| {
+            anyhow::anyhow!(
+                "polymarket: stored API credentials could not be verified ({e}); \
+                 check the connection, then api_key/secret/passphrase in the \
+                 credentials file"
+            )
+        })?;
+        tracing::info!("polymarket: using stored API credentials");
         let client = Arc::new(client);
+        let holder = funder.unwrap_or_else(|| signer.address());
 
         // `pool_idle_timeout(None)`: never drop the pooled connection on our
         // side; `spawn_keep_warm` stops the server dropping it on theirs.
@@ -154,6 +166,7 @@ impl PolymarketRestClient {
             http,
             base_url,
             versions: Mutex::new(LruCache::new(VERSION_CACHE_CAP)),
+            holder,
         })
     }
 
@@ -386,30 +399,51 @@ fn resolve_funder(
     }
 }
 
-/// The API key trio from the credentials file, when all three parts are
-/// present and the key is a UUID. Anything less means "derive one".
-fn stored_api_credentials(creds: &PolymarketCredentials) -> Option<Credentials> {
-    let key = Uuid::parse_str(creds.api_key.trim()).ok()?;
+/// The API key trio from the credentials file.
+///
+/// All three parts must be set and `api_key` must be a UUID; anything less
+/// is an error naming the parts at fault (never their values). A missing
+/// part is not papered over by deriving a key from the signer: that would
+/// create or fetch a key the operator did not ask for.
+fn stored_api_credentials(creds: &PolymarketCredentials) -> Result<Credentials, String> {
+    // Unset, blank, or still the `<your-…>` placeholder of example.yaml.
+    let unset = |v: &str| v.is_empty() || (v.starts_with('<') && v.ends_with('>'));
+    let key = creds.api_key.trim();
     let secret = creds.secret.trim();
     let passphrase = creds.passphrase.as_deref().map(str::trim).unwrap_or("");
-    if secret.is_empty() || passphrase.is_empty() {
-        return None;
+
+    let missing: Vec<&str> = [
+        ("api_key", key),
+        ("secret", secret),
+        ("passphrase", passphrase),
+    ]
+    .into_iter()
+    .filter(|(_, v)| unset(v))
+    .map(|(name, _)| name)
+    .collect();
+    if !missing.is_empty() {
+        return Err(format!(
+            "polymarket: credentials file is missing {}; api_key, secret and passphrase \
+             must all be set (the executor does not create or derive an API key)",
+            missing.join(", ")
+        ));
     }
-    Some(Credentials::new(
+    let key = Uuid::parse_str(key)
+        .map_err(|_| "polymarket: api_key in the credentials file is not a UUID".to_string())?;
+    Ok(Credentials::new(
         key,
         secret.to_string(),
         passphrase.to_string(),
     ))
 }
 
-/// Build an authenticated SDK client. With `stored` the SDK uses that API
-/// key as-is; without it the SDK creates or derives one from the signer.
+/// Build an authenticated SDK client that uses the `stored` API key as-is.
 async fn authenticate(
     base_url: &str,
     signer: &PrivKeySigner,
     sig_type: Option<SignatureType>,
     funder: Option<Address>,
-    stored: Option<Credentials>,
+    stored: Credentials,
 ) -> anyhow::Result<Client<Authenticated<Normal>>> {
     let unauth = Client::new(base_url, Config::default())
         .map_err(|e| anyhow::anyhow!("polymarket sdk Client::new: {e}"))?;
@@ -420,10 +454,8 @@ async fn authenticate(
     if let Some(f) = funder {
         auth = auth.funder(f);
     }
-    if let Some(c) = stored {
-        auth = auth.credentials(c);
-    }
-    auth.authenticate()
+    auth.credentials(stored)
+        .authenticate()
         .await
         .map_err(|e| anyhow::anyhow!("polymarket sdk authenticate: {e}"))
 }
@@ -435,6 +467,10 @@ async fn authenticate(
 /// after an idle spell, and the next request then pays a TCP + TLS
 /// handshake. A cheap unauthenticated GET on each, well inside the idle
 /// window, keeps them established.
+///
+/// The two pings run side by side and each is cut off after
+/// [`KEEP_WARM_TIMEOUT`], so a request stuck on one connection neither
+/// delays the other nor stops later rounds.
 ///
 /// The task ends when the SDK client is dropped.
 fn spawn_keep_warm(
@@ -453,14 +489,35 @@ fn spawn_keep_warm(
             // Failures are expected now and then (network blips) and only
             // cost a handshake on the next order, so they are not logged
             // above debug.
-            if let Err(e) = http.get(format!("{base_url}/time")).send().await {
+            let (order_pool, sdk_pool) = tokio::join!(
+                within(KEEP_WARM_TIMEOUT, async {
+                    http.get(format!("{base_url}/time")).send().await.map(drop)
+                }),
+                within(KEEP_WARM_TIMEOUT, async {
+                    client.server_time().await.map(drop)
+                }),
+            );
+            if let Err(e) = order_pool {
                 tracing::debug!("polymarket keep-warm (order pool): {e}");
             }
-            if let Err(e) = client.server_time().await {
+            if let Err(e) = sdk_pool {
                 tracing::debug!("polymarket keep-warm (sdk pool): {e}");
             }
         }
     });
+}
+
+/// Run `request`, giving up after `limit`. The error is text: callers only
+/// log it.
+async fn within<T, E: std::fmt::Display>(
+    limit: std::time::Duration,
+    request: impl std::future::Future<Output = Result<T, E>>,
+) -> Result<T, String> {
+    match tokio::time::timeout(limit, request).await {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err(format!("no answer within {} s", limit.as_secs())),
+    }
 }
 
 /// Seed the SDK's tick-size cache from a caller-supplied value, so the order
@@ -477,6 +534,13 @@ fn seed_tick_size(client: &Client<Authenticated<Normal>>, id: U256, tick_size: O
 fn parse_tick_size(tick_size: f64) -> Option<TickSize> {
     let d = Decimal::from_str(&tick_size.to_string()).ok()?;
     TickSize::try_from(d.normalize()).ok()
+}
+
+fn cancel_outcome(resp: CancelOrdersResponse) -> CancelOutcome {
+    CancelOutcome {
+        canceled: resp.canceled,
+        not_canceled: resp.not_canceled.into_iter().collect(),
+    }
 }
 
 fn map_sdk_err(e: impl std::fmt::Display) -> OrderError {
@@ -767,28 +831,24 @@ impl RestOrderClient for PolymarketRestClient {
         })
     }
 
-    async fn cancel(&self, exchange_oid: &str) -> Result<OrderAck, OrderError> {
-        let _ = self
+    async fn cancel(&self, exchange_oid: &str) -> Result<CancelOutcome, OrderError> {
+        // The CLOB answers 200 whether or not anything was cancelled; the
+        // body says which. An id under `not_canceled` was already filled,
+        // already cancelled, or never existed.
+        let resp = self
             .client
             .cancel_order(exchange_oid)
             .await
             .map_err(map_sdk_err)?;
-        Ok(OrderAck {
-            client_oid: String::new(),
-            exchange_oid: exchange_oid.to_string(),
-            status: OrderStatus::Canceled,
-            ex_timestamp: 0,
-            recv_timestamp: now_ns(),
-            fill: None,
-        })
+        Ok(cancel_outcome(resp))
     }
 
-    async fn cancel_all(&self) -> Result<u32, OrderError> {
+    async fn cancel_all(&self) -> Result<CancelOutcome, OrderError> {
         let resp = self.client.cancel_all_orders().await.map_err(map_sdk_err)?;
-        Ok(resp.canceled.len() as u32)
+        Ok(cancel_outcome(resp))
     }
 
-    async fn cancel_market(&self, symbol: &str) -> Result<u32, OrderError> {
+    async fn cancel_market(&self, symbol: &str) -> Result<CancelOutcome, OrderError> {
         // CLOB v2's `/cancel-market-orders` accepts either a market condition
         // id (B256) OR an asset_id (U256). `RestOrderClient::cancel_market`
         // takes a generic `symbol` string — try as token id (decimal U256)
@@ -804,7 +864,7 @@ impl RestOrderClient for PolymarketRestClient {
             .cancel_market_orders(&req)
             .await
             .map_err(map_sdk_err)?;
-        Ok(resp.canceled.len() as u32)
+        Ok(cancel_outcome(resp))
     }
 
     async fn get_order(&self, exchange_oid: &str) -> Result<OrderStatus, OrderError> {
@@ -840,6 +900,245 @@ impl RestOrderClient for PolymarketRestClient {
         Ok(HeartbeatAck {
             next_due_ms: u64::MAX,
         })
+    }
+}
+
+// ───── account source (pre-trade reconcile) ─────────────────────────────────
+
+/// Cursor value the CLOB returns on the last page.
+const END_CURSOR: &str = "LTE=";
+/// Upper bound on pages read in one listing; a guard, not an expected size.
+const MAX_PAGES: usize = 20;
+/// Balances are integers with six decimals.
+const BALANCE_SCALE: f64 = 1e6;
+/// Asset type for a Protocol V2 token's balance. The SDK has no variant for
+/// it; `CONDITIONAL` reports 0 for such a token.
+const CONDITIONAL_V2: &str = "CONDITIONAL-V2";
+const DATA_API: &str = "https://data-api.polymarket.com";
+const TRADES_PATH: &str = "/data/trades";
+
+fn remote_order(o: &OpenOrderResponse) -> Result<RemoteOrder, String> {
+    let side = match o.side {
+        SdkSide::Buy => Side::Buy,
+        SdkSide::Sell => Side::Sell,
+        ref other => return Err(format!("order {}: unknown side {other:?}", o.id)),
+    };
+    Ok(RemoteOrder {
+        id: o.id.clone(),
+        symbol: o.asset_id.to_string(),
+        side,
+        px: dec_to_f64(o.price),
+        qty: dec_to_f64(o.original_size),
+        filled: dec_to_f64(o.size_matched),
+        open: matches!(o.status, OrderStatusType::Live | OrderStatusType::Delayed),
+    })
+}
+
+fn is_http_404(e: &polymarket_client_sdk_v2::error::Error) -> bool {
+    e.downcast_ref::<polymarket_client_sdk_v2::error::Status>()
+        .is_some_and(|s| s.status_code.as_u16() == 404)
+}
+
+/// Collateral spent on BUY fills at or after `since` (Unix seconds) by
+/// `holder`, from raw `/data/trades` rows.
+///
+/// A taker row carries the holder's own side, size and price. A maker row
+/// describes the taker's order; the holder's part is the `maker_orders`
+/// entry with its address. Failed trades never settled and are skipped.
+fn spend_from_trades(rows: &[serde_json::Value], holder: &str, since: i64) -> f64 {
+    let s = |v: &serde_json::Value, k: &str| {
+        v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string()
+    };
+    let n = |v: &serde_json::Value, k: &str| s(v, k).parse::<f64>().unwrap_or(0.0);
+    let mut spent = 0.0;
+    for t in rows {
+        if s(t, "match_time").parse::<i64>().unwrap_or(0) < since || s(t, "status") == "FAILED" {
+            continue;
+        }
+        if s(t, "trader_side") == "TAKER" {
+            if s(t, "side") == "BUY" {
+                spent += n(t, "size") * n(t, "price");
+            }
+            continue;
+        }
+        for m in t
+            .get("maker_orders")
+            .and_then(|x| x.as_array())
+            .into_iter()
+            .flatten()
+        {
+            if s(m, "maker_address").eq_ignore_ascii_case(holder) && s(m, "side") == "BUY" {
+                spent += n(m, "matched_amount") * n(m, "price");
+            }
+        }
+    }
+    spent
+}
+
+impl PolymarketRestClient {
+    async fn balance(&self, asset: AssetType, token: Option<U256>) -> Result<f64, String> {
+        let req = match token {
+            Some(id) => BalanceAllowanceRequest::builder()
+                .asset_type(asset)
+                .token_id(id)
+                .build(),
+            None => BalanceAllowanceRequest::builder().asset_type(asset).build(),
+        };
+        let r = self
+            .client
+            .balance_allowance(req)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(dec_to_f64(r.balance) / BALANCE_SCALE)
+    }
+}
+
+#[async_trait]
+impl AccountSource for PolymarketRestClient {
+    async fn open_orders(&self) -> Result<Vec<RemoteOrder>, String> {
+        let req = OrdersRequest::default();
+        let mut out = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..MAX_PAGES {
+            let page = self
+                .client
+                .orders(&req, cursor.take())
+                .await
+                .map_err(|e| e.to_string())?;
+            for o in &page.data {
+                out.push(remote_order(o)?);
+            }
+            if page.next_cursor.is_empty() || page.next_cursor == END_CURSOR {
+                return Ok(out);
+            }
+            cursor = Some(page.next_cursor);
+        }
+        Err(format!("more than {MAX_PAGES} pages of open orders"))
+    }
+
+    async fn order(&self, id: &str) -> Result<Option<RemoteOrder>, String> {
+        match self.client.order(id).await {
+            Ok(o) => remote_order(&o).map(Some),
+            Err(e) if is_http_404(&e) => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    async fn collateral_balance(&self) -> Result<f64, String> {
+        self.balance(AssetType::Collateral, None).await
+    }
+
+    async fn token_balance(&self, symbol: &str) -> Result<f64, String> {
+        let id = U256::from_str(symbol).map_err(|e| format!("token id {symbol:?}: {e}"))?;
+        let v2 = || AssetType::Unknown(CONDITIONAL_V2.to_string());
+        let version = self.versions.lock().unwrap().get(symbol).copied();
+        match version {
+            Some(MarketVersion::V2) => self.balance(v2(), Some(id)).await,
+            Some(MarketVersion::V1) => self.balance(AssetType::Conditional, Some(id)).await,
+            // Protocol not known yet: a token lives under exactly one of
+            // the two, and the other reports 0.
+            None => {
+                let (a, b) = tokio::join!(
+                    self.balance(v2(), Some(id)),
+                    self.balance(AssetType::Conditional, Some(id))
+                );
+                Ok(a?.max(b?))
+            }
+        }
+    }
+
+    async fn held_positions(&self) -> Result<Vec<RemotePosition>, String> {
+        let holder = self.holder.to_checksum(None);
+        let url = format!("{DATA_API}/v2/positions");
+        let mut out = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..MAX_PAGES {
+            let mut query = vec![("user", holder.clone())];
+            match &cursor {
+                Some(c) => query.push(("cursor", c.clone())),
+                None => query.push(("limit", "500".to_string())),
+            }
+            let resp = self
+                .http
+                .get(&url)
+                .query(&query)
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+            if !resp.status().is_success() {
+                return Err(format!("positions: HTTP {}", resp.status()));
+            }
+            let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+            for p in body
+                .get("data")
+                .and_then(|d| d.as_array())
+                .into_iter()
+                .flatten()
+            {
+                let Some(symbol) = p.get("token_id").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                out.push(RemotePosition {
+                    symbol: symbol.to_string(),
+                    shares: p
+                        .get("current_size")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0),
+                    mark: p.get("current_price").and_then(|v| v.as_f64()),
+                });
+            }
+            let next = body
+                .pointer("/pagination/next_cursor")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            match next {
+                Some(n) => cursor = Some(n),
+                None => return Ok(out),
+            }
+        }
+        Err(format!("more than {MAX_PAGES} pages of positions"))
+    }
+
+    async fn spend_since(&self, since_unix_secs: i64) -> Result<f64, String> {
+        // Read raw: the SDK's `trades()` fails on the empty `fee_rate_bps`
+        // the CLOB sends inside `maker_orders`.
+        let holder = self.holder.to_checksum(None);
+        let mut rows: Vec<serde_json::Value> = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..MAX_PAGES {
+            let headers = self
+                .l2_headers("GET", TRADES_PATH, "")
+                .map_err(|e| format!("{e:?}"))?;
+            let mut req = self
+                .http
+                .get(format!("{}{TRADES_PATH}", self.base_url))
+                .headers(headers);
+            req = req.query(&[("after", since_unix_secs.to_string())]);
+            if let Some(c) = &cursor {
+                req = req.query(&[("next_cursor", c)]);
+            }
+            let resp = req.send().await.map_err(|e| e.to_string())?;
+            if !resp.status().is_success() {
+                return Err(format!("trades: HTTP {}", resp.status()));
+            }
+            let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+            rows.extend(
+                body.get("data")
+                    .and_then(|d| d.as_array())
+                    .cloned()
+                    .unwrap_or_default(),
+            );
+            let next = body
+                .get("next_cursor")
+                .and_then(|v| v.as_str())
+                .unwrap_or(END_CURSOR);
+            if next.is_empty() || next == END_CURSOR {
+                return Ok(spend_from_trades(&rows, &holder, since_unix_secs));
+            }
+            cursor = Some(next.to_string());
+        }
+        Err(format!("more than {MAX_PAGES} pages of trades"))
     }
 }
 
@@ -947,17 +1246,82 @@ mod tests {
         let c = stored_api_credentials(&full).expect("complete trio");
         assert_eq!(c.key().to_string(), key);
 
-        for partial in [
-            r#"{"api_key":"","secret":"c2VjcmV0","passphrase":"pass"}"#.to_string(),
-            r#"{"api_key":"<your-api-key>","secret":"c2VjcmV0","passphrase":"pass"}"#.to_string(),
-            format!(r#"{{"api_key":"{key}","secret":"","passphrase":"pass"}}"#),
-            format!(r#"{{"api_key":"{key}","secret":"c2VjcmV0"}}"#),
+        // Each incomplete file is refused, and the error names what is
+        // missing without echoing any value.
+        for (partial, missing) in [
+            (
+                r#"{"api_key":"","secret":"c2VjcmV0","passphrase":"pass"}"#.to_string(),
+                "missing api_key;",
+            ),
+            (
+                format!(r#"{{"api_key":"{key}","secret":"","passphrase":"pass"}}"#),
+                "missing secret;",
+            ),
+            (
+                format!(r#"{{"api_key":"{key}","secret":"c2VjcmV0"}}"#),
+                "missing passphrase;",
+            ),
+            (
+                format!(r#"{{"api_key":"{key}","secret":"c2VjcmV0","passphrase":"  "}}"#),
+                "missing passphrase;",
+            ),
+            (
+                format!(
+                    r#"{{"api_key":"{key}","secret":"c2VjcmV0","passphrase":"<your-passphrase>"}}"#
+                ),
+                "missing passphrase;",
+            ),
+            (
+                r#"{"api_key":"<your-api-key>","secret":"<your-secret>","passphrase":"<your-passphrase>"}"#
+                    .to_string(),
+                "missing api_key, secret, passphrase;",
+            ),
+            ("{}".to_string(), "missing api_key, secret, passphrase;"),
         ] {
-            assert!(
-                stored_api_credentials(&creds(&partial)).is_none(),
-                "{partial} must fall back to deriving"
-            );
+            let err = stored_api_credentials(&creds(&partial)).expect_err(&partial);
+            assert!(err.contains(missing), "{partial}: {err}");
+            assert!(!err.contains("c2VjcmV0") && !err.contains(key), "{err}");
         }
+
+        let err = stored_api_credentials(&creds(
+            r#"{"api_key":"not-a-uuid","secret":"c2VjcmV0","passphrase":"pass"}"#,
+        ))
+        .unwrap_err();
+        assert!(err.contains("not a UUID"), "{err}");
+        assert!(!err.contains("not-a-uuid"), "{err}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_request_that_never_answers_is_cut_off() {
+        let stuck = std::future::pending::<Result<(), String>>();
+        let err = within(std::time::Duration::from_secs(5), stuck)
+            .await
+            .unwrap_err();
+        assert_eq!(err, "no answer within 5 s");
+
+        let ok = within(std::time::Duration::from_secs(5), async {
+            Ok::<_, String>(7)
+        })
+        .await;
+        assert_eq!(ok, Ok(7));
+        let failed = within(std::time::Duration::from_secs(5), async {
+            Err::<(), _>("refused")
+        })
+        .await;
+        assert_eq!(failed, Err("refused".to_string()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn one_stuck_ping_does_not_hold_up_the_other() {
+        let limit = std::time::Duration::from_secs(5);
+        let started = tokio::time::Instant::now();
+        let (a, b) = tokio::join!(
+            within(limit, std::future::pending::<Result<(), String>>()),
+            within(limit, async { Ok::<_, String>(()) }),
+        );
+        assert!(a.is_err() && b.is_ok());
+        // Both together take one timeout, not two.
+        assert_eq!(started.elapsed(), limit);
     }
 
     #[test]
@@ -1017,5 +1381,26 @@ mod tests {
         assert_eq!(to_sdk_market_order_type(Tif::Ioc).unwrap(), OrderType::FAK);
         assert_eq!(to_sdk_market_order_type(Tif::Fok).unwrap(), OrderType::FOK);
         assert!(to_sdk_market_order_type(Tif::Gtc).is_err());
+    }
+    #[test]
+    fn spend_counts_own_buys_as_taker_and_as_maker() {
+        let me = "0x7D6E7b1b700DE2FF2D2c7A701F4b5f69B9e72e3d";
+        let rows: Vec<serde_json::Value> = serde_json::from_str(
+            r#"[
+          {"side":"BUY","size":"5.681819","price":"0.22","status":"CONFIRMED","match_time":"1000","trader_side":"TAKER",
+           "maker_orders":[{"maker_address":"0xother","matched_amount":"5.681819","price":"0.2199999683200046","fee_rate_bps":"","side":"SELL"}]},
+          {"side":"SELL","size":"3","price":"0.5","status":"CONFIRMED","match_time":"1001","trader_side":"TAKER","maker_orders":[]},
+          {"side":"SELL","size":"10","price":"0.6","status":"MINED","match_time":"1002","trader_side":"MAKER",
+           "maker_orders":[{"maker_address":"0x7d6e7b1b700de2ff2d2c7a701f4b5f69b9e72e3d","matched_amount":"4","price":"0.4","side":"BUY"},
+                           {"maker_address":"0xother","matched_amount":"6","price":"0.4","side":"BUY"}]},
+          {"side":"BUY","size":"100","price":"0.5","status":"FAILED","match_time":"1003","trader_side":"TAKER","maker_orders":[]},
+          {"side":"BUY","size":"100","price":"0.5","status":"CONFIRMED","match_time":"999","trader_side":"TAKER","maker_orders":[]}
+        ]"#,
+        )
+        .unwrap();
+        // 5.681819 * 0.22 as taker + 4 * 0.4 as maker; the SELL, the failed
+        // trade and the one before `since` are left out.
+        let want = 5.681819 * 0.22 + 1.6;
+        assert!((spend_from_trades(&rows, me, 1000) - want).abs() < 1e-9);
     }
 }

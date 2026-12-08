@@ -85,6 +85,7 @@ pub async fn reconcile_one(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rest::CancelOutcome;
     use async_trait::async_trait;
     use protocol::orders::{HeartbeatAck, OrderError, OrderStatus, PlaceOne};
     use tempfile::tempdir;
@@ -113,21 +114,14 @@ mod tests {
         ) -> Result<OrderAck, OrderError> {
             unimplemented!()
         }
-        async fn cancel(&self, _exchange_oid: &str) -> Result<OrderAck, OrderError> {
-            Ok(OrderAck {
-                client_oid: "".into(),
-                exchange_oid: "".into(),
-                status: OrderStatus::Canceled,
-                ex_timestamp: 0,
-                recv_timestamp: 0,
-                fill: None,
-            })
+        async fn cancel(&self, exchange_oid: &str) -> Result<CancelOutcome, OrderError> {
+            Ok(CancelOutcome::one(exchange_oid))
         }
-        async fn cancel_all(&self) -> Result<u32, OrderError> {
-            Ok(0)
+        async fn cancel_all(&self) -> Result<CancelOutcome, OrderError> {
+            Ok(CancelOutcome::default())
         }
-        async fn cancel_market(&self, _symbol: &str) -> Result<u32, OrderError> {
-            Ok(0)
+        async fn cancel_market(&self, _symbol: &str) -> Result<CancelOutcome, OrderError> {
+            Ok(CancelOutcome::default())
         }
         async fn get_order(&self, _exchange_oid: &str) -> Result<OrderStatus, OrderError> {
             Ok(OrderStatus::New)

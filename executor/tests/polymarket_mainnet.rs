@@ -42,7 +42,9 @@ async fn build_client() -> PolymarketRestClient {
     );
     PolymarketRestClient::new(creds, poly_ep::BASE_URL)
         .await
-        .expect("construct PolymarketRestClient (this hits Polymarket to derive L2 creds)")
+        .expect(
+            "construct PolymarketRestClient (this hits Polymarket to verify the stored API key)",
+        )
 }
 
 // ── Read-only (run on default `cargo test`) ─────────────────────────────────
@@ -414,8 +416,10 @@ async fn cancel_all_orders_one_by_one() {
             .await
             .expect("cancel should succeed");
         eprintln!(
-            "cancel: ACK exchange_oid={} status={:?}",
-            res.exchange_oid, res.status
+            "cancel: exchange_oid={} cancelled={} not_cancelled={:?}",
+            ack.exchange_oid,
+            res.count(),
+            res.not_canceled
         );
     }
 }
@@ -432,7 +436,7 @@ async fn cancel_all_orders() {
         .cancel_all()
         .await
         .expect("cancel_all should succeed");
-    eprintln!("cancel_all: cancelled {n} order(s)");
+    eprintln!("cancel_all: cancelled {} order(s)", n.count());
 }
 
 /// `RestOrderClient::cancel_market` — cancels every open order on one token.
@@ -451,7 +455,10 @@ async fn cancel_market_orders() {
         .cancel_market(TOKEN_ID)
         .await
         .expect("cancel_market should succeed");
-    eprintln!("cancel_market: cancelled {n} order(s) on token {TOKEN_ID}");
+    eprintln!(
+        "cancel_market: cancelled {} order(s) on token {TOKEN_ID}",
+        n.count()
+    );
 }
 
 /// `RestOrderClient::order_status` — single-order lookup. Edit the const.

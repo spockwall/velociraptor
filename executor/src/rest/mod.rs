@@ -23,6 +23,30 @@ pub struct TargetPrice {
     pub upper: Option<f64>,
 }
 
+/// What a cancel request removed from the book.
+///
+/// `canceled` holds the exchange ids that were on the book and are now
+/// gone. `not_canceled` holds ids the exchange refused, with its reason;
+/// on Polymarket that means the order was already filled or cancelled.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CancelOutcome {
+    pub canceled: Vec<String>,
+    pub not_canceled: Vec<(String, String)>,
+}
+
+impl CancelOutcome {
+    pub fn one(exchange_oid: &str) -> Self {
+        Self {
+            canceled: vec![exchange_oid.to_string()],
+            not_canceled: Vec::new(),
+        }
+    }
+    /// Orders actually removed; what `CancelCount` reports.
+    pub fn count(&self) -> u32 {
+        self.canceled.len() as u32
+    }
+}
+
 /// REST order client surface. One implementor per exchange.
 #[async_trait]
 pub trait RestOrderClient: Send + Sync {
@@ -38,9 +62,9 @@ pub trait RestOrderClient: Send + Sync {
         new_px: Option<f64>,
         new_qty: Option<f64>,
     ) -> Result<OrderAck, OrderError>;
-    async fn cancel(&self, exchange_oid: &str) -> Result<OrderAck, OrderError>;
-    async fn cancel_all(&self) -> Result<u32, OrderError>;
-    async fn cancel_market(&self, symbol: &str) -> Result<u32, OrderError>;
+    async fn cancel(&self, exchange_oid: &str) -> Result<CancelOutcome, OrderError>;
+    async fn cancel_all(&self) -> Result<CancelOutcome, OrderError>;
+    async fn cancel_market(&self, symbol: &str) -> Result<CancelOutcome, OrderError>;
     async fn get_order(&self, exchange_oid: &str) -> Result<OrderStatus, OrderError>;
     async fn get_orders(&self) -> Result<Vec<OrderAck>, OrderError>;
     async fn order_status(&self, exchange_oid: &str) -> Result<OrderStatus, OrderError>;

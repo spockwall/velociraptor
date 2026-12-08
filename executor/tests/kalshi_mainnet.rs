@@ -302,8 +302,10 @@ async fn cancel_all_orders_one_by_one() {
             .await
             .expect("cancel should succeed");
         eprintln!(
-            "cancel: ACK exchange_oid={} status={:?}",
-            res.exchange_oid, res.status
+            "cancel: exchange_oid={} cancelled={} not_cancelled={:?}",
+            ack.exchange_oid,
+            res.count(),
+            res.not_canceled
         );
     }
 }
@@ -320,7 +322,7 @@ async fn cancel_all_orders() {
         .cancel_all()
         .await
         .expect("cancel_all should succeed");
-    eprintln!("cancel_all: cancelled {n} order(s)");
+    eprintln!("cancel_all: cancelled {} order(s)", n.count());
 }
 
 /// `RestOrderClient::cancel_market` — cancels every open order on one ticker.
@@ -336,7 +338,10 @@ async fn cancel_market_orders() {
         .cancel_market(MARKET_TICKER)
         .await
         .expect("cancel_market should succeed");
-    eprintln!("cancel_market: cancelled {n} order(s) on ticker {MARKET_TICKER}");
+    eprintln!(
+        "cancel_market: cancelled {} order(s) on ticker {MARKET_TICKER}",
+        n.count()
+    );
 }
 
 /// `RestOrderClient::order_status` — single-order lookup for every open order.

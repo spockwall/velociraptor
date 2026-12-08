@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use executor::control::{ControlState, ShutdownState};
 use executor::gateway::{ClientMap, Gateway, GatewayConfig};
 use executor::ops::{AuditSink, Metrics};
-use executor::rest::RestOrderClient;
+use executor::rest::{CancelOutcome, RestOrderClient};
 use executor::{Executor, ExecutorBuild};
 use protocol::orders::{
     HeartbeatAck, OrderAck, OrderAction, OrderError, OrderKind, OrderRequest, OrderResponse,
@@ -55,14 +55,14 @@ impl RestOrderClient for StubClient {
     ) -> Result<OrderAck, OrderError> {
         unimplemented!()
     }
-    async fn cancel(&self, _exchange_oid: &str) -> Result<OrderAck, OrderError> {
+    async fn cancel(&self, _exchange_oid: &str) -> Result<CancelOutcome, OrderError> {
         unimplemented!()
     }
-    async fn cancel_all(&self) -> Result<u32, OrderError> {
-        Ok(0)
+    async fn cancel_all(&self) -> Result<CancelOutcome, OrderError> {
+        Ok(CancelOutcome::default())
     }
-    async fn cancel_market(&self, _symbol: &str) -> Result<u32, OrderError> {
-        Ok(0)
+    async fn cancel_market(&self, _symbol: &str) -> Result<CancelOutcome, OrderError> {
+        Ok(CancelOutcome::default())
     }
     async fn get_order(&self, _exchange_oid: &str) -> Result<OrderStatus, OrderError> {
         Ok(OrderStatus::New)
@@ -103,6 +103,7 @@ async fn make_gateway(bind: &str) -> (Gateway, Arc<StubClient>, Arc<ShutdownStat
         shutdown: shutdown.clone(),
         redis: None,
         config_path: PathBuf::from("/tmp/nonexistent.yaml"),
+        sources: HashMap::new(),
     }));
     let gw = Gateway::new(
         GatewayConfig {

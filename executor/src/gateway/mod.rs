@@ -15,7 +15,7 @@
 //!   3. Encoded response goes back through ROUTER via a writer that
 //!      shares the same blocking thread (zmq sockets aren't thread-safe).
 //!
-//! All non-transport concerns (audit, idempotency, kill-switch, risk,
+//! All non-transport concerns (audit, idempotency, kill-switch, pretrade,
 //! dispatch, registry, metrics) live on `Executor`. This module is just
 //! plumbing.
 

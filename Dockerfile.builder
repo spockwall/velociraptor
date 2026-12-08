@@ -48,6 +48,7 @@ COPY crates/heartbeat/Cargo.toml     crates/heartbeat/Cargo.toml
 COPY crates/logging/Cargo.toml       crates/logging/Cargo.toml
 COPY crates/msg/Cargo.toml           crates/msg/Cargo.toml
 COPY crates/orderbook/Cargo.toml     crates/orderbook/Cargo.toml
+COPY crates/pretrade/Cargo.toml      crates/pretrade/Cargo.toml
 COPY crates/protocol/Cargo.toml      crates/protocol/Cargo.toml
 COPY crates/redis-client/Cargo.toml  crates/redis-client/Cargo.toml
 COPY crates/stream-engine/Cargo.toml crates/stream-engine/Cargo.toml
@@ -66,14 +67,16 @@ RUN mkdir -p \
         crates/clock/src crates/configs/src crates/connection/src \
         crates/constants/src crates/credentials/src crates/endpoints/src \
         crates/heartbeat/src crates/logging/src crates/msg/src \
-        crates/orderbook/src crates/protocol/src crates/redis-client/src \
+        crates/orderbook/src crates/pretrade/src crates/protocol/src \
+        crates/redis-client/src \
         crates/stream-engine/src crates/terminal/src \
         orderbook/src/bin executor/src/bin backend/src/bin zmq_server/src/bin \
  && for c in \
         orderbook recorder executor backend zmq_server \
         crates/clock crates/configs crates/connection crates/constants \
         crates/credentials crates/endpoints crates/heartbeat crates/logging \
-        crates/msg crates/orderbook crates/protocol crates/redis-client \
+        crates/msg crates/orderbook crates/pretrade crates/protocol \
+        crates/redis-client \
         crates/stream-engine crates/terminal; do \
         : > $c/src/lib.rs; \
     done \

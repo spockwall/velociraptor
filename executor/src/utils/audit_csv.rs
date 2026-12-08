@@ -112,7 +112,7 @@ fn result_kind(r: &Result<OrderResult, OrderError>) -> &'static str {
         Ok(OrderResult::BatchAck { .. }) => "batch_ack",
         Ok(OrderResult::CancelCount { .. }) => "cancel_count",
         Ok(OrderResult::HeartbeatOk(_)) => "heartbeat_ok",
-        Err(OrderError::RiskRejected { .. }) => "risk_rejected",
+        Err(OrderError::PretradeRejected { .. }) => "pretrade_rejected",
         Err(OrderError::KillSwitch) => "kill_switch",
         Err(OrderError::DuplicateClientOid { .. }) => "duplicate_client_oid",
         Err(OrderError::ExchangeRejected { .. }) => "exchange_rejected",
@@ -180,7 +180,7 @@ mod tests {
             ts_ns: 1_700_000_000_000_000_002,
             payload: Payload::Response {
                 req_id: 43,
-                result: Err(OrderError::RiskRejected {
+                result: Err(OrderError::PretradeRejected {
                     rule: "max_qty".into(),
                     detail: "qty too high".into(),
                 }),
@@ -240,7 +240,7 @@ mod tests {
     fn render_response_err_uses_error_kind() {
         let line = render_row(&entry_response_err(2), "t").unwrap();
         let cols: Vec<&str> = line.trim_end().splitn(9, ',').collect();
-        assert_eq!(cols[6], "risk_rejected");
+        assert_eq!(cols[6], "pretrade_rejected");
     }
 
     #[test]
@@ -410,11 +410,11 @@ mod tests {
                 "heartbeat_ok",
             ),
             (
-                Err(OrderError::RiskRejected {
+                Err(OrderError::PretradeRejected {
                     rule: "r".into(),
                     detail: "d".into(),
                 }),
-                "risk_rejected",
+                "pretrade_rejected",
             ),
             (Err(OrderError::KillSwitch), "kill_switch"),
             (

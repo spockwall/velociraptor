@@ -6,22 +6,22 @@
 //!
 //! ```text
 //!   decode → log_request → idem_lookup
-//!         → kill_switch?  → pretrade?
+//!         → kill_switch?  → pretrade.admit?
 //!         → dispatch
-//!         → update_registry + update_open_orders
+//!         → pretrade.settle + update_registry
 //!         → log_response  + idem_stash
 //! ```
 //!
-//! Pretrade is the **only** subsystem that can reject on risk grounds.
+//! Pretrade is the **only** subsystem that can reject on pre-trade grounds.
 //! Everything else around dispatch is state-maintenance.
 
 use crate::control::{ControlCallbacks, ControlState, ShutdownState};
 use crate::gateway::ClientMap;
 use crate::ops::{AuditSink, Metrics};
-use crate::pretrade::{PretradeEngine, PretradeState};
+use crate::pretrade::{is_definitive_rejection, Pretrade, SourceMap};
 use crate::registry::OrderRegistry;
-use crate::rest::RestOrderClient;
-use crate::traits::{Audit, Dispatch, Gated, Idempotent, Meter, Registry, Risk};
+use crate::rest::{CancelOutcome, RestOrderClient};
+use crate::traits::{Audit, Dispatch, Gated, Idempotent, Meter, Registry};
 use async_trait::async_trait;
 use protocol::orders::{
     OrderAction, OrderError, OrderRequest, OrderResponse, OrderResult, OrderStatus,
@@ -42,6 +42,9 @@ pub struct ExecutorBuild {
     pub shutdown: Arc<ShutdownState>,
     pub redis: Option<RedisHandle>,
     pub config_path: PathBuf,
+    /// Exchanges whose account the pre-trade module reconciles against.
+    /// An exchange left out runs its stateful rules on local data only.
+    pub sources: SourceMap,
 }
 
 pub struct Executor {
@@ -50,63 +53,85 @@ pub struct Executor {
     metrics: Arc<Metrics>,
     control: Arc<ControlState>,
     shutdown: Arc<ShutdownState>,
-    pretrade: PretradeEngine,
-    pretrade_state: PretradeState,
+    pretrade: Arc<Pretrade>,
     registry: OrderRegistry,
-    redis: Option<RedisHandle>,
-    /// Path the risk gate is (re)loaded from — the sibling `risk.yaml` next to
-    /// the `--config` file (e.g. `configs/<label>/config.yaml` → `…/risk.yaml`).
-    risk_config_path: PathBuf,
+    /// Path the pretrade gate is (re)loaded from — the sibling `pretrade.yaml` next to
+    /// the `--config` file (e.g. `configs/<label>/config.yaml` → `…/pretrade.yaml`).
+    pretrade_config_path: PathBuf,
 }
 
-/// The risk file lives alongside the main config: `<config dir>/risk.yaml`.
+/// The pretrade file lives alongside the main config: `<config dir>/pretrade.yaml`.
 /// Both startup seeding and hot-reload read from here, so they always agree.
-pub fn risk_path_for(config_path: &std::path::Path) -> PathBuf {
+pub fn pretrade_path_for(config_path: &std::path::Path) -> PathBuf {
     config_path
         .parent()
         .unwrap_or_else(|| std::path::Path::new("."))
-        .join("risk.yaml")
+        .join("pretrade.yaml")
 }
 
 impl Executor {
     pub fn new(b: ExecutorBuild) -> Self {
         Self {
             clients: b.clients,
-            audit: b.audit,
-            metrics: b.metrics,
+            audit: b.audit.clone(),
+            metrics: b.metrics.clone(),
             control: b.control,
             shutdown: b.shutdown,
-            pretrade: PretradeEngine::default(),
-            pretrade_state: PretradeState::default(),
+            pretrade: Arc::new(Pretrade::new(
+                b.sources,
+                b.redis,
+                b.metrics.clone(),
+                b.audit.clone(),
+            )),
             registry: OrderRegistry::default(),
-            redis: b.redis,
-            risk_config_path: risk_path_for(&b.config_path),
+            pretrade_config_path: pretrade_path_for(&b.config_path),
         }
     }
 
-    /// Path the risk gate loads from (sibling `risk.yaml`). Used by the binary
+    /// Path the pretrade gate loads from (sibling `pretrade.yaml`). Used by the binary
     /// to seed the gate at startup before the first hot-reload.
-    pub fn risk_config_path(&self) -> &std::path::Path {
-        &self.risk_config_path
+    pub fn pretrade_config_path(&self) -> &std::path::Path {
+        &self.pretrade_config_path
     }
 
-    /// Load the risk config from `risk_config_path` and swap it into the gate.
-    /// Fail-soft: on a missing/invalid file the current limits are kept (at
-    /// startup that's the default = gating disabled), matching prior behavior.
-    pub fn load_risk_config(&self) {
-        let path_str = self.risk_config_path.to_string_lossy().to_string();
-        match configs::load_yaml::<configs::RiskConfig, _>(&path_str) {
-            Ok(risk) => {
-                let enabled = risk.enabled;
-                self.pretrade_state.swap(risk);
-                tracing::info!("executor: risk config loaded from {path_str} (enabled={enabled})");
+    /// Load the pretrade config from `pretrade_config_path` and make it the active
+    /// one.
+    ///
+    /// A missing file leaves the current limits in place (at start-up: the
+    /// module disabled). A file that exists but does not parse or validate,
+    /// or that is enabled without an entry for an exchange this executor
+    /// trades on, is an error and changes nothing: a misspelt limit must not silently
+    /// switch a rule off. The caller decides what an error means — the
+    /// binary refuses to start, a hot reload keeps the previous limits.
+    pub fn load_pretrade_config(&self) -> Result<(), String> {
+        let path = self.pretrade_config_path.to_string_lossy().to_string();
+        let text = match std::fs::read_to_string(&self.pretrade_config_path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                tracing::warn!("executor: no pretrade config at {path}; limits unchanged");
+                return Ok(());
             }
-            Err(e) => {
-                tracing::warn!(
-                    "executor: risk config not loaded from {path_str} ({e}); gating uses current limits"
-                );
-            }
-        }
+            Err(e) => return Err(format!("{path}: {e}")),
+        };
+        let cfg =
+            ::pretrade::PretradeConfig::from_yaml(&text).map_err(|e| format!("{path}: {e}"))?;
+        // An exchange this executor trades on but the file does not list
+        // would run with no limits; refuse the file instead.
+        cfg.ensure_covers(&self.exchanges())
+            .map_err(|e| format!("{path}: {e}"))?;
+        tracing::info!(
+            "executor: pretrade config loaded from {path} (enabled={}, sync={})",
+            cfg.enabled,
+            cfg.sync.enabled
+        );
+        self.pretrade.set_config(cfg);
+        Ok(())
+    }
+
+    /// The pre-trade module: its gate is on the order path here; its
+    /// account sync (`pretrade().sync()`) is started by the binary.
+    pub fn pretrade(&self) -> &Arc<Pretrade> {
+        &self.pretrade
     }
 
     /// Exposed for the boot-time reconcile in `bin/executor.rs`.
@@ -137,11 +162,6 @@ impl Executor {
 
     /// Per-request orchestrator. Option-C straight-line, with each step
     /// as a named helper on `&self`.
-    ///
-    /// **TEMPORARY (order-placement debugging):** every gate + bookkeeping
-    /// step is commented out so the only thing between the wire and the
-    /// exchange REST client is `decode → dispatch`. Restore the full
-    /// pipeline before merging — see the original ordering in steps 2–7.
     pub async fn handle_request(&self, payload: &[u8]) -> OrderResponse {
         // 1. Decode.
         let req: OrderRequest = match rmp_serde::from_slice(payload) {
@@ -157,105 +177,104 @@ impl Executor {
             }
         };
 
-        // // 2. Audit request (always — even rejected paths leave a trace).
-        // self.audit_request(&req).await;
+        // 2. Audit request (always — even rejected paths leave a trace).
+        self.audit_request(&req).await;
 
-        // // 3. Idempotency replay.
-        // if let Some(cached) = self.idem_lookup(&req) {
-        //     return OrderResponse {
-        //         req_id: req.req_id,
-        //         result: cached.result,
-        //     };
-        // }
+        // 3. Idempotency replay.
+        if let Some(cached) = self.idem_lookup(&req) {
+            return OrderResponse {
+                req_id: req.req_id,
+                result: cached.result,
+            };
+        }
 
-        // // 4. Operational gate (kill / pause / deadman). Cancels pass.
-        // if self.is_blocked(&req) && !is_cancel(&req.action) {
-        //     let resp = OrderResponse {
-        //         req_id: req.req_id,
-        //         result: Err(OrderError::KillSwitch),
-        //     };
-        //     self.audit_response(req.req_id, &resp.result, true).await;
-        //     return resp;
-        // }
+        // 4. Operational gate (kill / pause / deadman). Cancels pass.
+        if self.is_blocked(&req) && !is_cancel(&req.action) {
+            let resp = OrderResponse {
+                req_id: req.req_id,
+                result: Err(OrderError::KillSwitch),
+            };
+            self.audit_response(req.req_id, &resp.result, true).await;
+            return resp;
+        }
 
-        // // 5. Pre-trade risk pipeline (the only risk rejection point).
-        // if let Some((rule, detail)) = self.run_pretrade(&req).await {
-        //     self.inc_risk_rejection(rule);
-        //     let resp = OrderResponse {
-        //         req_id: req.req_id,
-        //         result: Err(OrderError::RiskRejected {
-        //             rule: rule.to_string(),
-        //             detail,
-        //         }),
-        //     };
-        //     self.audit_response(req.req_id, &resp.result, true).await;
-        //     self.idem_stash(&req, &resp);
-        //     return resp;
-        // }
+        // 5. Pre-trade (the only pretrade rejection point). A pass
+        //    reserves what the order needs until step 7 settles it.
+        let admit_started = std::time::Instant::now();
+        let admitted = self.pretrade.admit(&req).await;
+        self.metrics
+            .pretrade_admit_seconds
+            .observe(admit_started.elapsed().as_secs_f64());
+        let reservation = match admitted {
+            Ok(r) => r,
+            Err(reject) => {
+                self.inc_pretrade_rejection(reject.rule);
+                let resp = OrderResponse {
+                    req_id: req.req_id,
+                    result: Err(OrderError::PretradeRejected {
+                        rule: reject.rule.to_string(),
+                        detail: reject.detail,
+                    }),
+                };
+                self.audit_response(req.req_id, &resp.result, true).await;
+                self.idem_stash(&req, &resp);
+                return resp;
+            }
+        };
+        // `mode: observe`: the order goes out, the broken rule is reported.
+        // The audit write is fsynced, so it runs off the order path.
+        for reject in reservation.would_reject() {
+            self.metrics
+                .pretrade_would_reject_total
+                .with_label_values(&[reject.rule])
+                .inc();
+            warn!(
+                req_id = req.req_id,
+                rule = reject.rule,
+                detail = %reject.detail,
+                "pretrade (observe): order breaks a rule, sent anyway"
+            );
+            let audit = self.audit.clone();
+            let detail = serde_json::json!({
+                "req_id": req.req_id,
+                "exchange": req.exchange.to_str(),
+                "rule": reject.rule,
+                "detail": reject.detail,
+            });
+            tokio::spawn(async move {
+                audit.log_synthetic("pretrade_would_reject", detail).await;
+            });
+        }
 
         // 6. Dispatch to the exchange.
-        let result = self.dispatch(&req).await;
+        let (result, cancelled) = self.dispatch(&req).await;
         let resp = OrderResponse {
             req_id: req.req_id,
             result: result.clone(),
         };
 
-        // // 7. State maintenance (always — even on dispatch errors so the
-        // //    registry/audit can witness the failure).
-        // if result.is_ok() {
-        //     self.update_open_orders(&req);
-        // }
-        // self.update_registry(&req, &result);
-        // let critical = matches!(
-        //     &result,
-        //     Err(OrderError::ExchangeRejected { .. } | OrderError::Internal { .. })
-        // );
-        // self.audit_response(req.req_id, &result, critical).await;
-        // self.idem_stash(&req, &resp);
-
-        let _ = result; // silence unused-result warning in the bypass mode.
-        resp
-    }
-
-    /// Best-effort open-order counting + gauge update.
-    #[allow(dead_code)] // bypass: re-enable when handle_request restores step 7
-    fn update_open_orders(&self, req: &OrderRequest) {
-        let ex = req.exchange;
-        match &req.action {
-            OrderAction::Place(p) => {
-                self.pretrade_state.incr_open(ex, &p.symbol);
-                self.set_open_orders(
-                    ex.to_str(),
-                    &p.symbol,
-                    self.pretrade_state.open_count(ex, &p.symbol) as i64,
-                );
-            }
-            OrderAction::PlaceBatch { orders } => {
-                for p in orders {
-                    self.pretrade_state.incr_open(ex, &p.symbol);
-                    self.set_open_orders(
-                        ex.to_str(),
-                        &p.symbol,
-                        self.pretrade_state.open_count(ex, &p.symbol) as i64,
-                    );
-                }
-            }
-            OrderAction::CancelMarket { symbol } => {
-                self.pretrade_state.decr_open(ex, symbol);
-                self.set_open_orders(
-                    ex.to_str(),
-                    symbol,
-                    self.pretrade_state.open_count(ex, symbol) as i64,
-                );
-            }
-            OrderAction::CancelAll => {
-                self.pretrade_state.reset_open_for(ex);
-                self.registry.reset_for_exchange(ex);
-            }
-            // Single Cancel by exchange_oid: we don't track oid→symbol;
-            // count self-corrects via cancel-all / restart. Intentional.
-            _ => {}
+        // 7. State maintenance (always — even on dispatch errors so the
+        //    registry/audit can witness the failure).
+        let settle_started = std::time::Instant::now();
+        self.pretrade.settle(reservation, &req, &result);
+        self.metrics
+            .pretrade_settle_seconds
+            .observe(settle_started.elapsed().as_secs_f64());
+        if let Some(outcome) = &cancelled {
+            self.pretrade.on_cancel(req.exchange, outcome);
         }
+        if matches!((&req.action, &result), (OrderAction::CancelAll, Ok(_))) {
+            self.registry.reset_for_exchange(req.exchange);
+        }
+        self.update_registry(&req, &result);
+        let critical = matches!(
+            &result,
+            Err(OrderError::ExchangeRejected { .. } | OrderError::Internal { .. })
+        );
+        self.audit_response(req.req_id, &result, critical).await;
+        self.idem_stash(&req, &resp);
+
+        resp
     }
 }
 
@@ -292,7 +311,12 @@ impl Idempotent for Executor {
             OrderAction::PlaceBatch { orders } => orders.first().map(|o| &o.client_oid)?,
             _ => return None,
         };
-        self.registry.lookup_idem(key)
+        // A definitive rejection is recorded (for the registry and audit)
+        // but not replayed: the order never reached the book, so a retry
+        // with the same `client_oid` must be sent, not answered from cache.
+        self.registry
+            .lookup_idem(key)
+            .filter(|cached| !matches!(&cached.result, Err(e) if is_definitive_rejection(e)))
     }
     fn idem_stash(&self, req: &OrderRequest, response: &OrderResponse) {
         // PlaceBatch is recorded leg-by-leg inside `record`, so we just
@@ -326,13 +350,17 @@ impl Gated for Executor {
 
 #[async_trait]
 impl Dispatch for Executor {
-    async fn dispatch(&self, req: &OrderRequest) -> Result<OrderResult, OrderError> {
+    async fn dispatch(
+        &self,
+        req: &OrderRequest,
+    ) -> (Result<OrderResult, OrderError>, Option<CancelOutcome>) {
         let client = match self.clients.get(&req.exchange) {
             Some(c) => c.clone(),
             None => {
-                return Err(OrderError::Internal {
+                let err = OrderError::Internal {
                     message: format!("no client configured for {}", req.exchange),
-                });
+                };
+                return (Err(err), None);
             }
         };
         dispatch_action(&*client, &req.action).await
@@ -342,13 +370,26 @@ impl Dispatch for Executor {
 async fn dispatch_action(
     client: &dyn RestOrderClient,
     action: &OrderAction,
-) -> Result<OrderResult, OrderError> {
-    match action {
-        OrderAction::Place(p) => client.place(p).await.map(OrderResult::Ack),
-        OrderAction::PlaceBatch { orders } => {
-            let results = client.place_batch(orders).await?;
-            Ok(OrderResult::BatchAck { results })
+) -> (Result<OrderResult, OrderError>, Option<CancelOutcome>) {
+    // A cancel reports how many orders it removed; the ids go back to the
+    // caller of `dispatch` so the pre-trade module can release them.
+    let cancelled = |r: Result<CancelOutcome, OrderError>| match r {
+        Ok(o) => (Ok(OrderResult::CancelCount { count: o.count() }), Some(o)),
+        Err(e) => (Err(e), None),
+    };
+    let result = match action {
+        OrderAction::Cancel { exchange_oid } => {
+            return cancelled(client.cancel(exchange_oid).await)
         }
+        OrderAction::CancelAll => return cancelled(client.cancel_all().await),
+        OrderAction::CancelMarket { symbol } => {
+            return cancelled(client.cancel_market(symbol).await)
+        }
+        OrderAction::Place(p) => client.place(p).await.map(OrderResult::Ack),
+        OrderAction::PlaceBatch { orders } => client
+            .place_batch(orders)
+            .await
+            .map(|results| OrderResult::BatchAck { results }),
         OrderAction::Update {
             client_oid,
             exchange_oid,
@@ -358,43 +399,17 @@ async fn dispatch_action(
             .update(client_oid, exchange_oid, *new_px, *new_qty)
             .await
             .map(OrderResult::Ack),
-        OrderAction::Cancel { exchange_oid } => client
-            .cancel(exchange_oid)
-            .await
-            .map(|_ack| OrderResult::CancelCount { count: 1 }),
-        OrderAction::CancelAll => client
-            .cancel_all()
-            .await
-            .map(|count| OrderResult::CancelCount { count }),
-        OrderAction::CancelMarket { symbol } => client
-            .cancel_market(symbol)
-            .await
-            .map(|count| OrderResult::CancelCount { count }),
         OrderAction::Heartbeat => client.heartbeat().await.map(OrderResult::HeartbeatOk),
-    }
-}
-
-#[async_trait]
-impl Risk for Executor {
-    async fn run_pretrade(&self, req: &OrderRequest) -> Option<(&'static str, String)> {
-        self.pretrade
-            .run(req, &self.pretrade_state, self.redis.as_ref())
-            .await
-    }
+    };
+    (result, None)
 }
 
 impl Meter for Executor {
-    fn inc_risk_rejection(&self, rule: &str) {
+    fn inc_pretrade_rejection(&self, rule: &str) {
         self.metrics
-            .risk_rejections_total
+            .pretrade_rejections_total
             .with_label_values(&[rule])
             .inc();
-    }
-    fn set_open_orders(&self, exchange: &str, symbol: &str, count: i64) {
-        self.metrics
-            .open_orders
-            .with_label_values(&[exchange, symbol])
-            .set(count);
     }
 }
 
@@ -414,12 +429,13 @@ impl ControlCallbacks for ExecutorControlCallbacks {
         for ex in exchanges {
             if let Some(client) = self.executor.clients.get(&ex) {
                 match client.cancel_all().await {
-                    Ok(n) => {
+                    Ok(outcome) => {
+                        self.executor.pretrade.on_cancel(ex, &outcome);
                         self.executor
                             .audit
                             .log_synthetic(
                                 "cancel_all_fired",
-                                serde_json::json!({ "exchange": ex.to_str(), "count": n }),
+                                serde_json::json!({ "exchange": ex.to_str(), "count": outcome.count() }),
                             )
                             .await;
                     }
@@ -437,15 +453,23 @@ impl ControlCallbacks for ExecutorControlCallbacks {
                     }
                 }
             }
-            self.executor.pretrade_state.reset_open_for(ex);
             self.executor.registry.reset_for_exchange(ex);
         }
     }
 
     async fn reload_config(&self) {
-        // Re-read the dedicated risk file (sibling `risk.yaml`); the rest of the
-        // unified config is not hot-reloadable.
-        self.executor.load_risk_config();
+        // Re-read the dedicated pretrade file (sibling `pretrade.yaml`); the rest of the
+        // unified config is not hot-reloadable. A file that does not load
+        // leaves the previous limits active.
+        if let Err(e) = self.executor.load_pretrade_config() {
+            tracing::error!(
+                "executor: pretrade config reload refused, keeping previous limits: {e}"
+            );
+            self.executor
+                .audit
+                .log_synthetic("pretrade_reload_failed", serde_json::json!({ "error": e }))
+                .await;
+        }
     }
 }
 

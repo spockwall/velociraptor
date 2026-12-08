@@ -11,11 +11,11 @@
 //!   - `executor:reload_config`          — one-shot trigger; consumed (DEL) after firing
 //!   - `executor:backend_heartbeat`      — dead-man switch; if stale >30s, engage local kill
 //!
-//! This module owns **only operational signals**. Risk-domain state
-//! (open-order counts, place-time windows, the active `RiskConfig`)
+//! This module owns **only operational signals**. Pretrade-domain state
+//! (open-order counts, place-time windows, the active `PretradeConfig`)
 //! lives in `pretrade::PretradeState`. The watcher invokes the executor
 //! via [`ControlCallbacks`] for the two actions that cross the boundary
-//! (cancel-all + reload-risk) so the control thread remains genuinely
+//! (cancel-all + reload-pretrade) so the control thread remains genuinely
 //! standalone.
 
 pub mod shutdown;
@@ -35,7 +35,7 @@ use tracing::{info, warn};
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 const DEADMAN_THRESHOLD_SECS: i64 = 30;
 
-/// Operational signals only. No risk-domain state.
+/// Operational signals only. No pretrade-domain state.
 #[derive(Default)]
 pub struct ControlState {
     pub kill_switch: AtomicBool,
@@ -80,7 +80,7 @@ pub trait ControlCallbacks: Send + Sync {
     /// exchange and clear any in-process open-order bookkeeping.
     async fn cancel_all_now(&self);
     /// `executor:reload_config` fired. Implementation should re-parse the
-    /// YAML and swap the active risk limits.
+    /// YAML and swap the active pretrade limits.
     async fn reload_config(&self);
 }
 
