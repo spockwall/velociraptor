@@ -135,7 +135,7 @@ Balance:     type, exchange, asset, free, locked, ex_timestamp, recv_timestamp
 Position:    type, exchange, symbol, size, avg_px, ex_timestamp, recv_timestamp
 ```
 
-`side` ∈ `"buy"|"sell"`. `status` ∈ `"new"|"partially_filled"|"filled"|"canceled"|"rejected"|"expired"`.
+`side` ∈ `"buy"|"sell"`. `status` ∈ `"new"|"partiallyfilled"|"filled"|"canceled"|"rejected"|"expired"`.
 
 ---
 
@@ -166,6 +166,8 @@ action   : OrderAction   # tagged by "action" field
 
 `tick_size` is Polymarket-only: the market's minimum tick size as a number (Gamma `orderPriceMinTickSize`, one of `0.1`, `0.01`, `0.005`, `0.0025`, `0.001`, `0.0001`). When present the executor skips the `/tick-size` lookup on the first order for a token. The executor keeps the value for that token until a later order carries a different one, so the caller must keep it current (it changes when the price nears 0.04 or 0.96). A value finer than the market's lets off-tick prices through to the exchange, which rejects them (`price … breaks minimum tick size rule`); a coarser value makes the executor reject finer prices without sending. A number that is not a Polymarket tick size is ignored.
 
+`client_oid` is an idempotency key for 60 s: reusing one that was accepted, or whose outcome is uncertain, returns the earlier answer without sending. Use a unique id per order.
+
 `market_version` is Polymarket-only and mirrors Gamma's `version`. `v2` markets (Protocol V2: all new crypto markets since 2026-12-01) are signed for ExchangeV3 with EIP-712 domain version `"3"`; `v1` markets keep the CTF exchange and domain version `"2"`. The same decimal id goes in `symbol` either way. When the field is omitted the executor reads the version from the CLOB order book (`GET /book`, whose `version` is `"v2"` or absent) and caches it per symbol, so only the first order on a symbol pays the extra round trip. A failed or unrecognised lookup rejects the order.
 
 `tif` semantics per venue: `IOC` → Polymarket `FAK` (partial fill, rest
@@ -177,7 +179,7 @@ Polymarket market orders accept only `IOC`/`FOK`. Full table in
 BUY takes `qty` as USDC to spend. A limit BUY with `IOC`/`FOK` is treated by
 the CLOB as a budget of `px * qty`: matched below `px` it buys more than `qty`
 shares (BUY 5 @ ≤ 0.35 matched at 0.25 bought 7). Read the shares actually
-bought from `fill.taking_amount`. In the ack, `partially_filled` on an `IOC`
+bought from `fill.taking_amount`. In the ack, `partiallyfilled` on an `IOC`
 order means the remainder was cancelled.
 
 **`OrderResponse`:**
@@ -188,11 +190,13 @@ result : Ok(OrderResult) | Err(OrderError)
 
 `OrderResult` (tagged by `"result"`): `ack` (`client_oid`,`exchange_oid`,`status`,`ex_timestamp`,`recv_timestamp`), `batch_ack` (`results:[...]`), `cancel_count` (`count`), `heartbeat_ok` (`next_due_ms`).
 
-`OrderError` (tagged by `"kind"`): `risk_rejected` · `kill_switch` · `duplicate_client_oid` · `exchange_rejected` · `network` · `timeout` · `not_found` · `internal`.
+`OrderError` (tagged by `"kind"`): `pretrade_rejected` · `kill_switch` · `duplicate_client_oid` · `exchange_rejected` · `network` · `timeout` · `not_found` · `internal`.
 
 **Heartbeat / dead-man:** `heartbeat` returns `heartbeat_ok { next_due_ms: u64::MAX }` from a static ack on every exchange. Missed heartbeats trigger nothing — no auto `cancel_all`, no kill switch. The executor's only dead-man input is the Redis key `executor:backend_heartbeat`, which has no writer. To flush orders, `SET executor:cancel_all 1`.
 
-**Gating status:** `kill_switch`, `risk_rejected` and `duplicate_client_oid` are currently never returned — `handle_request` bypasses audit, idempotency, gate and risk (see `velociraptor-executor`).
+**Gating status:** `kill_switch` is returned while a kill or pause key is set, and `pretrade_rejected { rule, detail }` when `pretrade.yaml` is enabled and a limit is hit (see `velociraptor-executor`). A repeated `client_oid` is answered from cache rather than with `duplicate_client_oid`.
+
+**Cancel counts:** `cancel_count.count` is the number of orders actually removed from the book. Cancelling an order that is already filled, already cancelled or unknown returns `count: 0`, not an error (Polymarket; Kalshi still reports 1 for an order that is already gone).
 
 Symbol conventions per exchange:
 - **Kalshi:** `"{ticker}.YES"` or `"{ticker}.NO"` — suffix selects yes/no.

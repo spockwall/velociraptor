@@ -363,7 +363,7 @@ python -m scripts.trading_engine \
 ## Where to look next
 
 - Wire formats / ZMQ topic shapes — `velociraptor-zmq-protocol`, `velociraptor-wire-formats`.
-- Executor REST mapping / risk gates — `velociraptor-executor`.
+- Executor REST mapping / pretrade gates — `velociraptor-executor`.
 - Rolling Polymarket/Kalshi key design + window mechanics — `velociraptor-polymarket`, `velociraptor-kalshi`.
 - Redis keys the engine reads/writes via the executor — `velociraptor-backend-redis`.
 - One-off pyzmq scripts (not the engine) — `velociraptor-python-clients`.

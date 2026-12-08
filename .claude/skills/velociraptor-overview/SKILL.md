@@ -49,7 +49,7 @@ Three Rust services (backend, orderbook_server, executor) share one `Dockerfile.
 | ZMQ sockets, topics, payloads, OrderAction | `velociraptor-zmq-protocol` |
 | Python subscriber / order-sender examples | `velociraptor-python-clients` |
 | Rust StreamEngine / StreamSystem / hooks | `velociraptor-rust-api` |
-| Executor: ports, actions, risk gates, audit | `velociraptor-executor` |
+| Executor: ports, actions, pretrade gates, audit | `velociraptor-executor` |
 | Recorder / MessagePack format / replay | `velociraptor-storage` |
 | Polymarket markets, recorder, asset/price archives | `velociraptor-polymarket` |
 | Kalshi auth, ticker format, scheduler | `velociraptor-kalshi` |

@@ -38,8 +38,8 @@ cargo check --workspace
 # every container.
 make builder
 make build              # builds shared builder + thin runtime images
-make up LABEL=prod      # production stack  (live CLOB, risk gate ON)
-make up LABEL=dev       # dev stack         (dev wallet, risk gate OFF) — also the default
+make up LABEL=prod      # production stack  (live CLOB, pretrade gate ON)
+make up LABEL=dev       # dev stack         (dev wallet, pretrade gate OFF) — also the default
 make logs
 make down
 
@@ -55,9 +55,9 @@ cargo run --bin orderbook_recorder --release    # --config configs/dev/recorder.
 cd frontend && npm run dev
 ```
 
-**Dev vs prod.** `dev` uses the dev wallet and the pre-trade risk gate **off** with verbose logging; `prod` uses the prod wallet, the live CLOB and the risk gate **on** with `info` logging. **Dev is not a no-funds sandbox:** Polymarket has a single CLOB host (`clob.polymarket.com`; the former test host `clob-v2.polymarket.com` is retired), orders are signed for Polygon mainnet (chain 137), and Kalshi always targets the production `external-api`. Treat dev orders as real money. The two differ only in `configs/<env>/` and `credentials/<env>/` — same binaries, same code.
+**Dev vs prod.** `dev` uses the dev wallet and the pre-trade gate **off** with verbose logging; `prod` uses the prod wallet, the live CLOB and the pretrade gate **on** with `info` logging. **Dev is not a no-funds sandbox:** Polymarket has a single CLOB host (`clob.polymarket.com`; the former test host `clob-v2.polymarket.com` is retired), orders are signed for Polygon mainnet (chain 137), and Kalshi always targets the production `external-api`. Treat dev orders as real money. The two differ only in `configs/<env>/` and `credentials/<env>/` — same binaries, same code.
 
-**Risk gate.** It's a standalone file the executor loads as the *sibling* of its `--config` (e.g. `configs/dev/config.yaml` → `configs/dev/risk.yaml`). Edit it and `SET executor:reload_config 1` (or click "reload risk" in the UI) to hot-reload without a restart. Prod ships `enabled: true`; dev ships off.
+**Pretrade gate.** It's a standalone file the executor loads as the *sibling* of its `--config` (e.g. `configs/dev/config.yaml` → `configs/dev/pretrade.yaml`). Edit it and `SET executor:reload_config 1` (or click "reload pretrade" in the UI) to hot-reload without a restart. Prod ships `enabled: true`; dev ships off, and `configs/dev/pretrade.yaml` is the complete example (every field, plus a per-symbol override). The schema is the `pretrade` crate (`crates/pretrade/`). When enabled, the file must have an entry for every exchange the executor trades on, or it is refused.
 
 Container layout:
 ```
@@ -76,7 +76,7 @@ Configs and credentials are organized per environment (`dev` / `prod`). Each `co
 |---|---|---|
 | `config.yaml` | the long-running services — `orderbook_server`, `backend`, `executor` (the Docker stack) | container `/app/data` |
 | `recorder.yaml` | the host recorder + fetcher binaries — `orderbook_recorder`, `price_to_beat_fetcher`, `asset_id_fetcher` | dev `./data`, prod `/data` |
-| `risk.yaml` | the `executor` pre-trade gate — loaded as the sibling of its `--config`; hot-reloadable | — |
+| `pretrade.yaml` | the `executor` pre-trade gate — loaded as the sibling of its `--config`; hot-reloadable | — |
 | `polymarket.yaml` | `polymarket_recorder` (prod: `enabled: true` → `/data/polymarket`) + the example/visualiser binaries (dev: `enabled: false`) | prod `/data/polymarket` |
 | `kalshi.yaml` | the Kalshi example/visualiser binary | dev `./data` |
 
@@ -92,7 +92,7 @@ Every binary defaults to the **dev** files, so a bare `cargo run` works in dev. 
 |---|---|---|
 | `orderbook_server` | `configs/dev/config.yaml` | `--polymarket-credentials`, `--kalshi-credentials` → `credentials/dev/*` (optional: only for the user channel / authed Kalshi WS) |
 | `backend` | `configs/dev/config.yaml` | — |
-| `executor` | `configs/dev/config.yaml` (+ sibling `risk.yaml`) | `--credentials`, `--kalshi-credentials` → `credentials/dev/*` |
+| `executor` | `configs/dev/config.yaml` (+ sibling `pretrade.yaml`) | `--credentials`, `--kalshi-credentials` → `credentials/dev/*` |
 | `orderbook_recorder` | `configs/dev/recorder.yaml` | — |
 | `price_to_beat_fetcher` | `configs/dev/recorder.yaml` | — |
 | `asset_id_fetcher` | `configs/dev/recorder.yaml` | — |
@@ -177,7 +177,7 @@ All deep documentation lives in project-scoped Claude skills under `.claude/skil
 | ZMQ sockets, topics, msgpack payloads, OrderAction | `velociraptor-zmq-protocol` |
 | Python subscribers, user-event readers, order senders | `velociraptor-python-clients` |
 | Rust StreamEngine / Orderbook / subscription builders | `velociraptor-rust-api` |
-| Executor: ports, REST mapping, risk gates, audit, dead-man | `velociraptor-executor` |
+| Executor: ports, REST mapping, pretrade gates, audit, dead-man | `velociraptor-executor` |
 | MessagePack file format, layouts, readers, archives | `velociraptor-storage` |
 | Polymarket markets, recorder, Redis schema | `velociraptor-polymarket` |
 | Kalshi auth, ticker, complement orderbook, scheduler | `velociraptor-kalshi` |

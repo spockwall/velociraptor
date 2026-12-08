@@ -155,7 +155,7 @@ response = msgpack.unpackb(req.recv(), raw=False)
 
 A `place` action may carry an optional `market_version` (`"v1"` or `"v2"`, Polymarket only, from Gamma's `version`). It selects the exchange the order is signed for; when omitted the executor looks it up from the CLOB order book and caches it per symbol.
 
-`OrderAction` variants: `place`, `place_batch`, `update`, `cancel`, `cancel_all`, `cancel_market`, `heartbeat`. `heartbeat` returns a static `heartbeat_ok` (`next_due_ms = u64::MAX`); the executor does **not** track missed heartbeats or auto-cancel. `tif: IOC` maps to Polymarket `FAK` (partial fill, remainder cancelled) and Kalshi `immediate_or_cancel`. Full action schemas and `OrderError` variants live in `velociraptor-zmq-protocol`; REST mapping per exchange and risk gates live in `velociraptor-executor`.
+`OrderAction` variants: `place`, `place_batch`, `update`, `cancel`, `cancel_all`, `cancel_market`, `heartbeat`. `heartbeat` returns a static `heartbeat_ok` (`next_due_ms = u64::MAX`); the executor does **not** track missed heartbeats or auto-cancel. `tif: IOC` maps to Polymarket `FAK` (partial fill, remainder cancelled) and Kalshi `immediate_or_cancel`. Full action schemas and `OrderError` variants live in `velociraptor-zmq-protocol`; REST mapping per exchange and pretrade gates live in `velociraptor-executor`.
 
 ---
 
@@ -200,7 +200,7 @@ A SUB can subscribe to multiple prefixes by calling `setsockopt(zmq.SUBSCRIBE, .
 - **Market PUB, best bid/ask** — topic `"{exchange}_bbo:{symbol}"`, payload `BookTicker` (`sequence` = Binance update id, one level per side). Published for every `@bookTicker` message without a handshake. The topic does not start with `"{exchange}:{symbol}"`, so the prefix-match rule keeps it away from depth subscribers.
 - **ROUTER (subs)** — JSON `{action, exchange, symbol, type}` → JSON `{status: "ok"|"error", ...}`. Control plane only.
 - **User PUB** — topic `"user.{exchange}.{kind}"`, payload `UserEvent` tagged by `"type"` field (`fill` / `order_update` / `balance` / `position`).
-- **Executor ROUTER** — msgpack `OrderRequest{req_id, exchange, action}` → `OrderResponse{req_id, result}`. Result is `Ok(OrderResult)` (`ack` / `batch_ack` / `cancel_count` / `heartbeat_ok`) or `Err(OrderError)` (`risk_rejected` / `kill_switch` / `duplicate_client_oid` / `exchange_rejected` / `network` / `timeout` / `not_found` / `internal`).
+- **Executor ROUTER** — msgpack `OrderRequest{req_id, exchange, action}` → `OrderResponse{req_id, result}`. Result is `Ok(OrderResult)` (`ack` / `batch_ack` / `cancel_count` / `heartbeat_ok`) or `Err(OrderError)` (`pretrade_rejected` / `kill_switch` / `duplicate_client_oid` / `exchange_rejected` / `network` / `timeout` / `not_found` / `internal`).
 - **Control PUB** — `ControlMessage` tagged by `"type"`: `shutdown`, `pause`, `resume`, `strategy_params`, `terminate_strategy`.
 - **Engine metrics PUB** — internal-only stats stream consumed by `backend`.
 
@@ -213,7 +213,7 @@ Complete payload schemas, every `OrderAction` field, `OrderError` variants, `Exc
 Related skills:
 
 - `velociraptor-python-clients` — pyzmq + msgpack recipes for every socket above
-- `velociraptor-executor` — executor crate internals (REST mapping, risk gates, audit stream)
+- `velociraptor-executor` — executor crate internals (REST mapping, pretrade gates, audit stream)
 
 Recommended further reading on ZMQ itself:
 

@@ -137,13 +137,13 @@ for line in sys.stdin.buffer:
 
 The executor's watcher task (`executor/src/control/mod.rs::run_watcher`) polls these keys every 250ms. The backend (or any operator) writes to them to engage kill-switch / cancel-all behaviors.
 
-> **Current state.** `Executor::handle_request` has its gate step commented out (debug bypass), so `kill_switch`, `kill_switch:{exchange}`, `pause` and the dead-man flag are tracked but **do not block orders**. `cancel_all` and `reload_config` still work because the watcher acts on them directly. Several executors on one Redis share these keys; `cancel_all` is consumed by whichever polls first.
+> **Current state.** The gate is on the request path: `kill_switch`, `kill_switch:{exchange}` and `pause` block every non-cancel action while their key is `"1"`; cancels always pass. The dead-man flag is wired the same way but never engages, because nothing writes `executor:backend_heartbeat`. `cancel_all` and `reload_config` are acted on by the watcher directly. Several executors on one Redis share these keys; `cancel_all` is consumed by whichever polls first.
 
 | Key | Type | Value | Writer | Reader |
 |---|---|---|---|---|
 | `executor:kill_switch` | string | `"1"` = engaged, anything else = off. Blocks new orders only; never cancels resting orders | manual / backend | executor (polls @ 250ms) |
 | `executor:pause` | string | `"1"` = block new orders (same effect as kill, separate signal) | manual / backend | executor |
-| `executor:reload_config` | string | `"1"` = one-shot: reload `risk.yaml`, then `DEL` | manual / backend | executor |
+| `executor:reload_config` | string | `"1"` = one-shot: reload `pretrade.yaml`, then `DEL`. A file that does not parse or validate is refused and the previous limits stay active | manual / backend | executor |
 | `executor:kill_switch:{exchange}` | string | `"1"` = engaged for one exchange (e.g. `executor:kill_switch:polymarket`) | manual / backend | executor |
 | `executor:cancel_all` | string | `"1"` = one-shot trigger. Executor fires `cancel_all` on every client and `DEL`s the key after | manual / backend | executor |
 | `executor:backend_heartbeat` | string | unix seconds. Stale > 30s ⇒ `deadman_engaged` (blocks new orders, cancels nothing) | **none** — backend only reads it | executor |
@@ -202,7 +202,7 @@ Listed for completeness; no code reads or writes these today. Don't rely on them
 | `target_price:kalshi:{ticker}` | hash | strike/target prices for Kalshi markets |
 | `engine:status` | string | trading engine status |
 | `engine:params` | hash | strategy params hot-reload |
-| `risk:config` | hash | risk gate config (out-of-tree pre-refactor) |
+| `risk:config` | hash | pretrade gate config (out-of-tree pre-refactor) |
 | `risk:kill_switch` | string | risk-layer kill (superseded by `executor:kill_switch`) |
 | `config:updates` | pub/sub channel | config hot-reload notifications |
 
