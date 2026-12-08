@@ -306,7 +306,7 @@ impl PolymarketMessageParser {
             px,
             qty,
             filled: matched,
-            status: parse_order_type(&o.order_type),
+            status: order_status(&o.order_type, &o.status, matched, qty),
             ex_timestamp: TimestampParser::parse_ms(&o.timestamp),
             recv_timestamp: now_ns(),
         }))
@@ -424,6 +424,27 @@ fn parse_order_type(raw: &str) -> OrderStatus {
         "UPDATE" => OrderStatus::PartiallyFilled,
         _ => OrderStatus::New,
     }
+}
+
+/// Status of an order from everything its event says.
+///
+/// The event `type` alone cannot tell a partial fill from a complete one
+/// (both arrive as `UPDATE`), so the matched size decides: an order with
+/// nothing left to fill is `Filled`. A cancellation wins over any fill, the
+/// `filled` field still carrying what matched before it.
+fn order_status(kind: &str, status: &str, matched: f64, original: f64) -> OrderStatus {
+    let cancelled =
+        kind.eq_ignore_ascii_case("CANCELLATION") || status.eq_ignore_ascii_case("CANCELED");
+    if cancelled {
+        return OrderStatus::Canceled;
+    }
+    if original > 0.0 && matched >= original - 1e-9 {
+        return OrderStatus::Filled;
+    }
+    if matched > 0.0 {
+        return OrderStatus::PartiallyFilled;
+    }
+    parse_order_type(kind)
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -615,5 +636,56 @@ mod tests {
         assert_eq!(p.build_ping(), Message::Text("PING".into()));
         assert!(p.is_pong(&Message::Text("PONG".into())));
         assert!(p.is_pong(&Message::Text("pong".into())));
+    }
+    /// One `order` event as captured from the user channel on 2026-12-07,
+    /// with `type`, `status` and `size_matched` substituted.
+    fn order_event(kind: &str, status: &str, matched: &str) -> String {
+        format!(
+            r#"[{{"id":"0x6873bdfbe35dcbf2d6fe65a581a23bebdce5dcddbb8328349798d66bb6947006",
+            "owner":"00000000-0000-0000-0000-000000000000",
+            "market":"0x010f6f452b761a0a8eeac4a25c7c44dde1000000000000000000000000000000",
+            "asset_id":"479583513212768712145043592223984698816637811845441496723651099862365110272",
+            "side":"BUY","order_owner":"00000000-0000-0000-0000-000000000000",
+            "original_size":"5","size_matched":"{matched}","price":"0.01",
+            "associate_trades":[],"outcome":"Up","type":"{kind}",
+            "created_at":"1796580324","expiration":"0","order_type":"GTC",
+            "status":"{status}","maker_address":"0x0000000000000000000000000000000000000000",
+            "timestamp":"1796580325511","event_type":"order"}}]"#
+        )
+    }
+
+    fn status_of(raw: &str) -> (OrderStatus, f64, i64) {
+        let msgs = parser().parse_message(raw).unwrap();
+        let StreamMessage::UserEvent(UserEvent::OrderUpdate {
+            status,
+            filled,
+            ex_timestamp,
+            ..
+        }) = &msgs[0]
+        else {
+            panic!("expected UserEvent::OrderUpdate")
+        };
+        (*status, *filled, *ex_timestamp)
+    }
+
+    #[test]
+    fn order_event_timestamp_is_milliseconds_on_the_current_wire() {
+        let (status, _, ts) = status_of(&order_event("PLACEMENT", "LIVE", "0"));
+        assert_eq!(status, OrderStatus::New);
+        assert_eq!(ts, 1_796_580_325_511_000_000);
+    }
+
+    #[test]
+    fn order_status_follows_the_matched_size_not_just_the_event_type() {
+        let s = |kind, status, matched| status_of(&order_event(kind, status, matched)).0;
+        assert_eq!(s("CANCELLATION", "CANCELED", "0"), OrderStatus::Canceled);
+        // An update that leaves nothing to fill is a complete fill.
+        assert_eq!(s("UPDATE", "MATCHED", "5"), OrderStatus::Filled);
+        assert_eq!(s("UPDATE", "LIVE", "2"), OrderStatus::PartiallyFilled);
+        // Cancelled after a partial fill: cancelled, with the fill kept.
+        let (status, filled, _) = status_of(&order_event("CANCELLATION", "CANCELED", "2"));
+        assert_eq!((status, filled), (OrderStatus::Canceled, 2.0));
+        // A resting order that was partly matched when placed.
+        assert_eq!(s("PLACEMENT", "LIVE", "1"), OrderStatus::PartiallyFilled);
     }
 }

@@ -87,6 +87,10 @@ pub struct PolyOrderEvent {
     /// Order lifecycle type: `"PLACEMENT"`, `"CANCELLATION"`, `"UPDATE"`, `"MATCH"`.
     #[serde(rename = "type", default)]
     pub order_type: String,
+    /// The order's own state: `"LIVE"`, `"MATCHED"`, `"CANCELED"`. Absent in
+    /// older captures.
+    #[serde(default)]
+    pub status: String,
     /// Owner/trader identifier (Polymarket user UUID).
     #[serde(default)]
     pub owner: String,
