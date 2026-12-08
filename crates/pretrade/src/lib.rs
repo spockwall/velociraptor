@@ -42,7 +42,7 @@ pub mod state;
 pub mod utils;
 
 pub use configs::{
-    AccountLimits, ExchangePretrade, PretradeConfig, PretradeLimits, StalePolicy, SyncConfig,
+    AccountLimits, ExchangePretrade, Mode, PretradeConfig, PretradeLimits, StalePolicy, SyncConfig,
 };
 pub use rules::Rejection;
 pub use state::{LocalState, OrderKey, OrderState};

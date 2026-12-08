@@ -1,7 +1,7 @@
 //! What `pretrade.yaml` may contain: defaults, every field, and the keys and
 //! types the parser refuses.
 
-use pretrade::{PretradeConfig, StalePolicy, SyncConfig};
+use pretrade::{Mode, PretradeConfig, StalePolicy, SyncConfig};
 use protocol::ExchangeName::{Kalshi, Polymarket};
 
 const FULL: &str = r#"
@@ -32,6 +32,16 @@ fn empty_document_is_disabled_with_default_sync() {
     assert!(c.exchanges.is_empty());
     assert_eq!(c.sync, SyncConfig::default());
     assert_eq!(c, PretradeConfig::default());
+}
+
+#[test]
+fn mode_defaults_to_enforce_and_accepts_observe() {
+    assert_eq!(PretradeConfig::from_yaml("{}").unwrap().mode, Mode::Enforce);
+    assert_eq!(
+        PretradeConfig::from_yaml("mode: observe").unwrap().mode,
+        Mode::Observe
+    );
+    assert!(PretradeConfig::from_yaml("mode: shadow").is_err());
 }
 
 #[test]

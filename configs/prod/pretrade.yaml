@@ -11,6 +11,7 @@
 # .claude/skills/velociraptor-executor/SKILL.md, "Pre-trade module".
 
 enabled: true
+mode: enforce                       # observe: track and report, refuse nothing
 
 # Reconciliation of local state against the exchange (Polymarket only).
 sync:

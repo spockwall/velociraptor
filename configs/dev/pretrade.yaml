@@ -3,6 +3,7 @@
 # Delete a line to switch that limit off. Reload: SET executor:reload_config 1
 
 enabled: false
+mode: enforce                       # observe: track and report, refuse nothing
 
 sync:                               # reconcile with the exchange (Polymarket)
   enabled: true
@@ -52,14 +53,33 @@ exchanges:
         max_open_orders: 2
         allowed_sides: [buy]
 
-  kalshi:
+  kalshi:                           # no account reader: limits use local records
+    account:                        # `min_free_balance` cannot be set here
+      max_orders_per_min: 600
+      max_notional_per_min: 10000
+      max_open_orders: 200
+      max_open_notional: 10000
+      max_exposure: 50000
+      max_daily_spend: 100000
+
     default:
       min_qty: 1
       max_qty: 10000
       max_notional: 10000
+      min_px: 0.01
+      max_px: 0.99
+      allowed_sides: [buy, sell]
+      allowed_kinds: [limit, market]
+      allowed_tifs: [GTC, GTD, IOC, FOK]
+      price_ref_max_deviation_pct: 100
+      price_ref_required: false
+      price_ref_max_age_ms: 60000
       max_orders_per_min: 300
       max_open_orders: 100
+      max_open_notional: 5000
+      max_position: 50000
 
     symbols:
       "KXBTC15M-26MAY2510-T100000":
         max_qty: 100
+        max_open_orders: 2

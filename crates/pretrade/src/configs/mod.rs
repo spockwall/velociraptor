@@ -20,11 +20,28 @@ use protocol::ExchangeName;
 use serde::Deserialize;
 use std::collections::HashMap;
 
+/// What happens to an order that breaks a rule.
+#[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Refuse it.
+    #[default]
+    Enforce,
+    /// Send it anyway and report the rule it broke. Everything else runs as
+    /// in `Enforce`: orders are tracked and the exchange is reconciled, so
+    /// the local state can be compared with the exchange without any order
+    /// being held back.
+    Observe,
+}
+
 #[derive(Debug, Clone, Deserialize, Default, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct PretradeConfig {
     /// Master switch. When false the executor skips the module entirely.
     pub enabled: bool,
+    /// `enforce` (default) refuses orders that break a rule; `observe` lets
+    /// them through and only reports. See [`Mode`].
+    pub mode: Mode,
     /// Reconciliation of local order / balance / position state against the
     /// exchange.
     pub sync: SyncConfig,
